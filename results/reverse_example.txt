@@ -1,0 +1,24 @@
+Observed 2026-12-17T22:46:14+00:00  |  Expiry 2026-12-25 08:00 UTC
+Illustrative risk budget $500.00  |  USD per asset 4,419.09 ETH / 4,570.29 BTC
+Asset  Quantity  Role          Strike    Coin price    USD debit
+ETH          -3  atm_put         1470       0.03550      -156.88
+ETH          -3  atm_call        1470       0.03700      -163.51
+ETH          +3  wing_put        1330       0.01150        50.82
+ETH          +3  wing_call       1600       0.00900        39.77
+BTC        +0.1  atm_put        46000       0.04100       187.38
+BTC        +0.1  atm_call       46000       0.03450       157.68
+BTC        -0.1  wing_put       44000       0.02300      -105.12
+BTC        -0.1  wing_call      48000       0.01600       -73.12
+
+Premium credit $62.98  |  Entry fees $10.79  |  Credit after fees $52.19
+ETH intrinsic cap $420.00  |  Smaller BTC wing payout $200.00
+Worst expiry loss before delivery fees $367.81  |  With stress reserve $371.86
+Prior 26 weeks imply -$60.08 after delivery fees. Minimum credit after entry fees $71.12.
+
+Expiry P&L in USD after modeled fees. Rows are ETH prices, columns BTC.
+  ETH/BTC       44000       46000       48000
+     1330     -169.07     -368.41     -169.13
+     1470      251.53       52.19      251.47
+     1600     -139.19     -338.53     -139.25
+
+SKIP. BTC wing payout too small to cover stressed ETH loss. Outside Friday 09:00–09:10 UTC. Insufficient credit.

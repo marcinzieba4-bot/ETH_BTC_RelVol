@@ -39,14 +39,14 @@ def recent_history(asof):
     return [(d, cache[d]) for d in dates]
 
 
-def sizing(quotes, max_risk):
+def sizing(quotes, max_risk, *, long_asset="ETH", require_tail=True):
     """Match dollar exposures within 5%, subject to risk, lot and displayed size."""
     index = {a: median(q["index"] for q in quotes if q["asset"] == a) for a in ASSETS}
     quotes = [dict(q, index=index[q["asset"]]) for q in quotes]
     limit = {}
     for a in ASSETS:
         def size(q):
-            buy = (a == "ETH") == q["role"].startswith("atm")
+            buy = (a == long_asset) == q["role"].startswith("atm")
             return q["ask_size" if buy else "bid_size"]
         limit[a] = min(size(q) for q in quotes if q["asset"] == a)
     for i in range(floor(limit["BTC"] * 10 + 1e-8), 0, -1):
@@ -55,17 +55,18 @@ def sizing(quotes, max_risk):
         eth = round(target / index["ETH"])
         if eth < 1 or eth > limit["ETH"] or abs(eth * index["ETH"] / target - 1) > .05:
             continue
-        legs = package(quotes, {"BTC": btc, "ETH": eth})
+        legs = package(quotes, {"BTC": btc, "ETH": eth}, long_asset=long_asset)
         cap, small = bounds(legs)
         cost = sum(entry(legs))
         # Up to two ITM legs per asset, reserving on 150% of entry index.
         reserve = .00015 * 2 * 1.5 * (target + eth * index["ETH"])
-        if cap + cost + reserve <= max_risk and small > cap + cost + reserve:
+        loss = cap + cost + reserve
+        if loss <= max_risk and (not require_tail or small > loss):
             return legs, reserve
     return None
 
 
-def screen(quotes, expiry, dataset, max_risk):
+def screen(quotes, expiry, dataset, max_risk, *, long_asset="ETH"):
     """The saved example is evaluated as of its original timestamp."""
     if {q["instrument"].split("-")[1] for q in quotes} != {expiry_tag(expiry)}:
         raise ValueError("Mismatched expiry")
@@ -80,16 +81,22 @@ def screen(quotes, expiry, dataset, max_risk):
                  if datetime.combine(d + WEEK, time(8), UTC) <= asof]
     history_ok = (len(completed) >= WINDOW and
                   asof < datetime.combine(completed[-1][0] + 2 * WEEK, time(8), UTC))
-    ticket = sizing(quotes, max_risk)
+    short_asset = "ETH" if long_asset == "BTC" else "BTC"
+    ticket = sizing(quotes, max_risk, long_asset=long_asset)
+    reasons = []
     if not ticket:
-        return "SKIP. No balanced lot fits displayed size, risk budget and two-sided tail test."
+        # Show the price and stress scenarios on a rejected shape. This
+        # fallback is diagnostic only and can never produce a candidate.
+        ticket = sizing(quotes, max_risk, long_asset=long_asset, require_tail=False)
+        if not ticket:
+            return "SKIP. No balanced lot fits displayed size and risk budget."
+        reasons.append(f"{long_asset} wing payout too small to cover stressed {short_asset} loss")
     legs, reserve = ticket
     cap, small = bounds(legs)
     debit, opening = entry(legs)
     cost = debit + opening
     side = {l.asset: abs(l.qty)*l.index for l in legs}
     reference = side["ETH"]
-    reasons = []
     if not active:
         reasons.append("Outside Friday 09:00–09:10 UTC")
     lines = [f"Observed {asof.isoformat(timespec='seconds')}  |  Expiry {expiry} 08:00 UTC",
@@ -97,15 +104,20 @@ def screen(quotes, expiry, dataset, max_risk):
              "Asset  Quantity  Role          Strike    Coin price    USD debit"]
     for l in legs:
         lines.append(f"{l.asset:5} {l.qty:+9g}  {l.role:10}  {l.strike:8g}    {l.coin:10.5f}   {l.debit:10.2f}")
-    lines.extend(["", f"Premium ${debit:.2f}  |  Entry fees ${opening:.2f}  |  Debit with fees ${cost:.2f}",
-                  f"BTC intrinsic cap ${cap:.2f}  |  Smaller ETH wing payout ${small:.2f}",
+    net = f"Debit with fees ${cost:.2f}" if cost >= 0 else f"Credit after fees ${-cost:.2f}"
+    premium = f"Premium ${debit:.2f}" if debit >= 0 else f"Premium credit ${-debit:.2f}"
+    lines.extend(["", f"{premium}  |  Entry fees ${opening:.2f}  |  {net}",
+                  f"{short_asset} intrinsic cap ${cap:.2f}  |  Smaller {long_asset} wing payout ${small:.2f}",
                   f"Worst expiry loss before delivery fees ${cap+cost:.2f}  |  With stress reserve ${cap+cost+reserve:.2f}"])
     if history_ok:
         payout = forecast(legs, [r for _, r in completed])
         ceiling = payout - reference * BUFFER
-        lines.append(f"Prior {WINDOW} weeks imply ${payout:.2f} after delivery fees. Maximum debit including entry fees ${ceiling:.2f}.")
+        limit = (f"Maximum debit including entry fees ${ceiling:.2f}" if ceiling >= 0
+                 else f"Minimum credit after entry fees ${-ceiling:.2f}")
+        expected = f"${payout:.2f}" if payout >= 0 else f"-${-payout:.2f}"
+        lines.append(f"Prior {WINDOW} weeks imply {expected} after delivery fees. {limit}.")
         if cost > ceiling:
-            reasons.append("debit exceeds forecast less buffer")
+            reasons.append("Debit exceeds forecast less buffer" if ceiling >= 0 else "Insufficient credit")
     else:
         reasons.append("incomplete or stale historical window")
     strikes = {(l.asset, l.role): l.strike for l in legs}
@@ -118,7 +130,7 @@ def screen(quotes, expiry, dataset, max_risk):
             gross, delivery = settle(legs, {"ETH": e, "BTC": strikes["BTC", brole]})
             row += f"{gross-delivery-cost:12.2f}"
         lines.append(row)
-    status = "SKIP. " + ", ".join(reasons) + "." if reasons else "PAPER CANDIDATE. Verify margin and fills."
+    status = "SKIP. " + ". ".join(reasons) + "." if reasons else "PAPER CANDIDATE. Verify margin and fills."
     lines += ["", status]
     return "\n".join(lines)
 
@@ -127,6 +139,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--expiry", type=date.fromisoformat, help="Query Deribit for YYYY-MM-DD. Omit for offline replay.")
     p.add_argument("--risk", type=float, default=500, help="USD stress budget for a hypothetical position")
+    p.add_argument("--reverse", action="store_true", help="Buy BTC, sell ETH and reverse the wings at the same strikes.")
     args = p.parse_args()
     if args.expiry:
         if args.expiry.weekday() != 4:
@@ -136,4 +149,5 @@ if __name__ == "__main__":
     else:
         dataset = list(observations())
         rows = json.loads(Path("data/example.json").read_text())
-    print(screen(rows, args.expiry or EXAMPLE_EXPIRY, dataset, args.risk))
+    print(screen(rows, args.expiry or EXAMPLE_EXPIRY, dataset, args.risk,
+                 long_asset="BTC" if args.reverse else "ETH"))

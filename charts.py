@@ -1,4 +1,4 @@
-"""Render results/comparison.png from the reconstructed weekly P&Ls."""
+"""Render cumulative P&L comparisons from the reconstructed weekly P&Ls."""
 
 from pathlib import Path
 
@@ -75,5 +75,61 @@ def draw(source=RESULTS / "weekly.csv", output=RESULTS / "comparison.png"):
     fig.savefig(output, dpi=165)
 
 
+def draw_reverse(source=RESULTS / "reverse_weekly.csv", output=RESULTS / "reverse.png"):
+    rows = pd.read_csv(source, parse_dates=["entry", "expiry"])
+    variants = {"Bare": "Bare straddles", "Both wings": "Both wings"}
+    rows = rows[rows.variant.isin(variants)]
+    weekly = rows.pivot(index="expiry", columns="variant", values=["gross_pnl", "pnl"])
+    if weekly.empty or weekly.isna().any().any() or set(rows.variant) != set(variants):
+        raise ValueError("Both gross and net P&Ls are required for each expiry and structure")
+    start, end = rows.entry.min(), weekly.index.max()
+    equity = weekly.cumsum()
+    equity.loc[start] = 0
+    equity.sort_index(inplace=True)
+
+    fig = Figure(figsize=(12, 7.3), facecolor="white")
+    fig.text(.046, .93, "LONG BTC / SHORT ETH    •    WEEKLY OPTIONS", size=11, weight="bold", color=MUTED)
+    fig.text(.954, .93, f"{start:%d %b %Y}  –  {end:%d %b %Y}", size=11, ha="right", color=MUTED)
+    fig.text(.044, .86, "Cumulative P&L before and after costs", size=23, weight="bold", color=INK)
+    fig.text(.046, .807, f"Historical reconstruction of {len(weekly)} weeks  ·  "
+             "$10,000 per asset each week  ·  No compounding", size=13, color=MUTED)
+
+    # A shared dollar scale allows a direct comparison across the two panels.
+    left = fig.add_axes([.107, .252, .401, .43])
+    right = fig.add_axes([.553, .252, .401, .43], sharey=left)
+    right.tick_params(labelleft=False)
+    for ax, (variant, label) in zip((left, right), variants.items()):
+        gross, net = equity["gross_pnl"][variant], equity["pnl"][variant]
+        ax.set_title(label, fontsize=15, color=INK, weight="bold", pad=15)
+        ax.fill_between(equity.index, gross, net, color="#EEF2FC")
+        ax.plot(equity.index, gross, color=MUTED, lw=2, ls=(0, (4, 2)))
+        ax.plot(equity.index, net, color=COLORS["Both wings"], lw=2.3)
+        ax.set_xlim(start, end)
+        ax.margins(y=.07)
+        ax.spines[:].set_visible(False)
+        ax.yaxis.set_major_locator(MaxNLocator(nbins=6, steps=[1, 2, 2.5, 5, 10]))
+        ax.yaxis.set_major_formatter(FuncFormatter(lambda x, _: usd(x)))
+        ax.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=3, maxticks=5))
+        ax.xaxis.set_major_formatter(mdates.DateFormatter("%b %Y"))
+        ax.tick_params(length=0, pad=10, colors=MUTED, labelsize=11)
+        ax.set_axisbelow(True)
+        ax.grid(axis="y", color=GRID, lw=.9)
+        ax.axhline(0, color="#8D9CAD", lw=1.2, zorder=1.5)
+
+        totals = ((.14, "Gross P&L", gross.iloc[-1], MUTED, "--"),
+                  (.5, "Fees & slippage", gross.iloc[-1] - net.iloc[-1], MUTED, None),
+                  (.86, "Net P&L", net.iloc[-1], COLORS["Both wings"], "-"))
+        for x, name, value, color, style in totals:
+            if style:
+                ax.plot([x-.05, x+.05], [-.265]*2, ls=style, lw=2.8, color=color,
+                        transform=ax.transAxes, clip_on=False, solid_capstyle="round")
+            ax.text(x, -.365, name, transform=ax.transAxes, ha="center", color=color, size=11)
+            ax.text(x, -.52, usd(value), transform=ax.transAxes, ha="center",
+                    color=color, weight="bold", size=16)
+    fig.savefig(output, dpi=165)
+
+
 if __name__ == "__main__":
     draw()
+    if (RESULTS / "reverse_weekly.csv").exists():
+        draw_reverse()

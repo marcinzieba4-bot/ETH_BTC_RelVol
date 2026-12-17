@@ -21,6 +21,14 @@ VARIANTS = {
 }
 
 
+REVERSE_VARIANTS = {
+    "Bare": (False, 0),
+    "ETH protected": (True, 0),
+    "Half BTC wings": (True, .5),
+    "Both wings": (True, 1),
+}
+
+
 def observations(path=CACHE):
     groups = defaultdict(lambda: defaultdict(dict))
     with path.open() as inp:
@@ -77,17 +85,19 @@ def vega_ratio(quotes):
     return vegas["ETH"] / vegas["BTC"]
 
 
-def evaluate(dataset, variant, ew=.10, bw=.05, slip_bp=3, combo=False, ratio=1.0):
-    protect, sale = VARIANTS[variant]
+def evaluate(dataset, variant, ew=.10, bw=.05, slip_bp=3, combo=False, ratio=1.0,
+             *, long_asset="ETH"):
+    variants = REVERSE_VARIANTS if long_asset == "BTC" else VARIANTS
+    protect, sale = variants[variant]
     past, rows = [], []
     for d, group in dataset:
         quotes = quotes_for(group, ew, bw)
         s, t = prices(group, "index"), prices(group, "settle")
         scale = vega_ratio(quotes) if ratio == "vega" else ratio
         units = {"ETH": BASE / s["ETH"], "BTC": BASE * scale / s["BTC"]}
-        legs = package(quotes, units, sale, protect, slip_bp)
+        legs = package(quotes, units, sale, protect, slip_bp, long_asset=long_asset)
         debit, opening = entry(legs, combo)
-        model_debit = sum(l.debit for l in package(quotes, units, sale, protect, 0))
+        model_debit, _ = entry(package(quotes, units, sale, protect, 0, long_asset=long_asset))
         expected = forecast(legs, past) if variant == "Both wings" else None
         edge = expected - debit - opening if expected is not None else None
         # This test is intentionally continuous at target notional. Risk and
@@ -101,10 +111,15 @@ def evaluate(dataset, variant, ew=.10, bw=.05, slip_bp=3, combo=False, ratio=1.0
                    signal=(edge >= BASE * BUFFER if edge is not None else None),
                    actual_sides=sum(q["printed"] for q in quotes if (q["asset"], q["role"]) in traded),
                    zero_sale=any(l.coin <= 0 for l in legs))
+        if long_asset == "BTC":
+            row.update(gross_pnl=cash-model_debit, costs=cash-model_debit-pnl)
         if variant == "Both wings":
             cap, minimum = bounds(legs)
-            row.update(btc_cap=cap, smaller_eth_cap=minimum, vega_ratio=vega_ratio(quotes),
-                       worst_before_delivery=-cap-debit-opening)
+            if long_asset == "BTC":
+                row.update(eth_cap=cap, smaller_btc_cap=minimum)
+            else:
+                row.update(btc_cap=cap, smaller_eth_cap=minimum, vega_ratio=vega_ratio(quotes))
+            row["worst_before_delivery"] = -cap - debit - opening
         for a in ASSETS:
             qs = {q["role"]: q for q in quotes if q["asset"] == a}
             row.update({a+"_spot": s[a], a+"_settle": t[a], a+"_iv": qs["atm_call"]["iv"],
@@ -142,6 +157,43 @@ def write(name, rows):
             writer.writerow({k: round(v, 6) if isinstance(v, float) else v for k, v in row.items()})
 
 
+def reverse_summary(name, rows):
+    """Report just the observations with positive modeled sale prices."""
+    filled = [r for r in rows if not r["zero_sale"]]
+    result = summary(name, filled)
+    if filled:
+        result.update(gross_pnl=mean(r["gross_pnl"] for r in filled),
+                      slippage=mean(r["slippage"] for r in filled),
+                      costs=mean(r["costs"] for r in filled),
+                      worst_expiry=min(filled, key=lambda r: r["pnl"])["expiry"])
+    return result
+
+
+def reverse_study(data):
+    runs = {v: evaluate(data, v, long_asset="BTC") for v in REVERSE_VARIANTS}
+    swapped = evaluate(data, "Both wings", ew=.05, bw=.10, long_asset="BTC")
+    runs["Swapped widths"] = [dict(r, variant="Swapped widths") for r in swapped]
+    write("reverse_weekly.csv", [r for rows in runs.values() for r in rows])
+    stats = [reverse_summary(v, rows) for v, rows in runs.items()]
+    for v in ("Bare", "Both wings"):
+        rows = runs[v]
+        mid = len(rows)//2
+        stats.extend([reverse_summary(v + ", first half", rows[:mid]),
+                      reverse_summary(v + ", second half", rows[mid:])])
+    full = runs["Both wings"]
+    stats.append(reverse_summary("Both wings, signal only", [r for r in full if r["signal"]]))
+    stats.append(reverse_summary("Both wings, all eight printed", [r for r in full if r["actual_sides"] == 8]))
+    write("reverse_summary.csv", stats)
+    cases = []
+    for v in ("Bare", "ETH protected", "Both wings"):
+        for cost in (0, 3, 6):
+            for combo in ([False] if v == "Bare" else [False, True]):
+                rows = evaluate(data, v, slip_bp=cost, combo=combo, long_asset="BTC")
+                label = f"{v}, {cost} bp per leg, combo={combo}"
+                cases.append(reverse_summary(label, rows))
+    write("reverse_costs.csv", cases)
+
+
 def run():
     OUT.mkdir(exist_ok=True)
     data = list(observations())
@@ -175,7 +227,10 @@ def run():
     for ratio in (.75, 1.25):
         cases.append(summary(f"BTC size {ratio:.0%}", evaluate(data, "Both wings", ratio=ratio)))
     write("sensitivity.csv", cases)
+    reverse_study(data)
     print((OUT/"summary.csv").read_text())
+    print("Long BTC / short ETH")
+    print((OUT/"reverse_summary.csv").read_text())
 
 
 if __name__ == "__main__":

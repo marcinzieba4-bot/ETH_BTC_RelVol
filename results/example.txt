@@ -21,4 +21,4 @@ Expiry P&L in USD after modeled fees. Rows are ETH prices, columns BTC.
      1470     -310.38     -109.72     -310.44
      1600       78.90      279.56       78.84
 
-SKIP. Outside Friday 09:00–09:10 UTC, debit exceeds forecast less buffer.
+SKIP. Outside Friday 09:00–09:10 UTC. Debit exceeds forecast less buffer.

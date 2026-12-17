@@ -34,16 +34,28 @@ class Leg:
         return self.qty * intrinsic, fee
 
 
-def package(quotes, units, eth_sale=1.0, protect=True, slip_bp=None):
-    """Use actual bid/ask for live quotes or a spread assumption for model marks."""
-    if not 0 <= eth_sale <= 1 or any(units[a] <= 0 for a in ASSETS):
-        raise ValueError("Invalid size or ETH wing fraction")
+def package(quotes, units, wing_sale=None, protect=True, slip_bp=None, *, long_asset="ETH", eth_sale=None):
+    """Buy the long straddle, optionally sell its wings and protect the short.
+
+    The direction is set before pricing so both sides incur trading costs.
+    """
+    # Preserve the original ETH-only keyword for existing callers.
+    if eth_sale is not None:
+        if wing_sale is not None or long_asset != "ETH":
+            raise ValueError("Use wing_sale for the long-side wing fraction")
+        wing_sale = eth_sale
+    if wing_sale is None:
+        wing_sale = 1.0
+    if long_asset not in ASSETS:
+        raise ValueError("Unknown long asset")
+    if not 0 <= wing_sale <= 1 or any(units[a] <= 0 for a in ASSETS):
+        raise ValueError("Invalid size or wing fraction")
     legs = []
     for q in quotes:
         asset, role = q["asset"], q["role"]
-        qty = units[asset] * (1 if asset == "ETH" else -1)
+        qty = units[asset] * (1 if asset == long_asset else -1)
         if role.startswith("wing"):
-            qty *= -eth_sale if asset == "ETH" else -int(protect)
+            qty *= -wing_sale if asset == long_asset else -int(protect)
         if qty == 0:
             continue
         if slip_bp is None:
@@ -54,7 +66,7 @@ def package(quotes, units, eth_sale=1.0, protect=True, slip_bp=None):
             price = max(0, q["mark"] + copysign(slip_bp / 10_000, qty))
         legs.append(Leg(asset, role, q["strike"], qty, q["index"], price))
     expected = {(a, r) for a in ASSETS for r in ROLES if r.startswith("atm") or
-                (eth_sale if a == "ETH" else protect)}
+                (wing_sale if a == long_asset else protect)}
     if len(legs) != len(expected) or {(l.asset, l.role) for l in legs} != expected:
         raise ValueError("Missing or duplicate leg")
     for a in ASSETS:
@@ -95,7 +107,7 @@ def forecast(legs, past_ratios):
 
 
 def bounds(legs):
-    """BTC worst intrinsic loss and smaller ETH payout at its two wing strikes."""
+    """Return the larger short-side loss and the smaller long-side payout at the wings."""
     values = {}
     for a in ASSETS:
         side = {l.role: l for l in legs if l.asset == a}
@@ -103,5 +115,11 @@ def bounds(legs):
             raise ValueError("Both wing pairs required")
         k = side["atm_call"].strike
         widths = (k - side["wing_put"].strike, side["wing_call"].strike - k)
-        values[a] = abs(side["atm_call"].qty) * (max(widths) if a == "BTC" else min(widths))
-    return values["BTC"], values["ETH"]
+        qty = side["atm_call"].qty
+        if any(side[r].qty != -qty for r in ("wing_call", "wing_put")):
+            raise ValueError("Full-size wings required")
+        if qty < 0:
+            values["loss"] = -qty * max(widths)
+        else:
+            values["gain"] = qty * min(widths)
+    return values["loss"], values["gain"]

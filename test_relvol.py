@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from market import expiry_tag, select_strikes, snapshot
-from research import evaluate, observations, quotes_for, summary
+from research import evaluate, observations, quotes_for, reverse_summary, summary
 from strategy import Leg, bounds, entry, package, settle
 from surface import TERM, invert, premium
 from ticket import EXAMPLE_EXPIRY, recent_history, screen, sizing
@@ -30,7 +30,27 @@ class Payoffs(unittest.TestCase):
                 self.assertAlmostEqual(cash, gain - loss)
                 self.assertGreaterEqual(fee, 0)
 
+    def test_reverse_prices_actual_sides_and_switches_caps(self):
+        legs = package(EXAMPLE, {"ETH": 3, "BTC": .1}, long_asset="BTC")
+        self.assertEqual(bounds(legs), (420, 200))
+        for leg, original, quote in zip(legs, self.legs, EXAMPLE):
+            self.assertEqual(leg.qty, -original.qty)
+            self.assertEqual(leg.coin, quote["ask" if leg.qty > 0 else "bid"])
+        self.assertEqual(settle(legs, {"ETH": 1000, "BTC": 46000})[0], -420)
+        self.assertEqual(settle(legs, {"ETH": 1470, "BTC": 90000})[0], 200)
+        self.assertEqual(settle(legs, {"ETH": 2000, "BTC": 90000})[0], -190)
+        self.assertGreater(sum(entry(legs)) + sum(entry(self.legs)), 0)
+
+    def test_eth_protection_leaves_btc_uncapped(self):
+        legs = package(EXAMPLE, {"ETH": 3, "BTC": .1}, 0, long_asset="BTC")
+        self.assertEqual(len(legs), 6)
+        self.assertEqual(settle(legs, {"ETH": 3000, "BTC": 56000})[0], 610)
+        self.assertEqual(settle(legs, {"ETH": 100, "BTC": 46000})[0], -420)
+        with self.assertRaises(ValueError):
+            package(EXAMPLE, {"ETH": 3, "BTC": .1}, long_asset="unknown")
+
     def test_half_and_no_wings(self):
+        self.assertEqual(self.legs, package(EXAMPLE, {"ETH": 3, "BTC": .1}, eth_sale=1))
         for fraction in (0, .5, 1):
             legs = package(EXAMPLE, {"ETH": 3, "BTC": .1}, fraction)
             gross, _ = settle(legs, {"ETH": 1700, "BTC": 46000})
@@ -132,6 +152,19 @@ class History(unittest.TestCase):
         self.assertEqual(before[-1][0], self.data[-3][0])
         self.assertEqual(after[-1][0], self.data[-2][0])
 
+    def test_reversal_changes_gross_sign_but_keeps_costs(self):
+        for v in ("Bare", "Both wings"):
+            original = evaluate(self.data, v)
+            reverse = evaluate(self.data, v, long_asset="BTC")
+            for x, y in zip(original, reverse):
+                self.assertEqual(x["expiry"], y["expiry"])
+                self.assertAlmostEqual(x["intrinsic"], -y["intrinsic"])
+                self.assertAlmostEqual(x["delivery_fees"], y["delivery_fees"])
+                self.assertAlmostEqual(x["intrinsic"]-x["premium"]+x["slippage"], -y["gross_pnl"])
+                self.assertAlmostEqual(y["costs"], y["trade_fees"]+y["delivery_fees"]+y["slippage"])
+                self.assertAlmostEqual(y["pnl"], y["gross_pnl"]-y["costs"])
+                self.assertLess(x["pnl"]+y["pnl"], 0)
+
     def test_published_sample(self):
         end = date(2026, 12, 4)
         start = date(2024, 12, 13)
@@ -145,3 +178,15 @@ class History(unittest.TestCase):
         ticket = screen(EXAMPLE, EXAMPLE_EXPIRY, data, 500)
         self.assertIn("SKIP", ticket)
         self.assertIn("$45.75", ticket)
+        reverse = evaluate(data, "Both wings", long_asset="BTC")
+        self.assertEqual(sum(r["signal"] is True for r in reverse), 14)
+        self.assertAlmostEqual(reverse_summary("test", reverse)["avg_pnl"], -35.480972, 5)
+        bare = evaluate(data, "Bare", long_asset="BTC")
+        self.assertAlmostEqual(reverse_summary("test", bare)["avg_pnl"], -15.645906, 5)
+        swapped = evaluate(data, "Both wings", ew=.05, bw=.10, long_asset="BTC")
+        self.assertEqual(reverse_summary("test", swapped)["n"], 101)
+        ticket = screen(EXAMPLE, EXAMPLE_EXPIRY, data, 500, long_asset="BTC")
+        self.assertIn("SKIP", ticket)
+        self.assertIn("BTC wing payout too small", ticket)
+        self.assertIn("Credit after fees $52.19", ticket)
+        self.assertIn("Minimum credit after entry fees $71.12", ticket)

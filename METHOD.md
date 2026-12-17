@@ -56,3 +56,9 @@ python charts.py
 ```
 
 [market.py](market.py) selects from the full live chain through public book summaries, checks eight tickers and refuses stale or crossed quotes. It limits timestamp dispersion to 10 seconds and quote age to 15 seconds. The [example snapshot](data/example.json) is a dated observation. The paired backtest, sensitivities and the example all use [strategy.py](strategy.py) for premium signs, delivery and fees.
+
+## Reversing the positions
+
+The [reverse study](REVERSE.md) keeps strikes and dollar exposures fixed for the exact reversal. Buy the BTC center, sell the ETH center, buy the ETH wings and sell the BTC wings. Reversing a position changes its signed quantity before determining the trading side. Buys still pay the ask and sales receive the bid. Delivery fees are positive for either side. For the unhedged and fully winged pairs the two directions have equal and opposite gross P&L each week.
+
+In [reverse_weekly.csv](results/reverse_weekly.csv), negative premium means opening credit before fees. `gross_pnl` is intrinsic less signed mark premium. `costs` is slippage plus entry and delivery fees. `eth_cap` uses the wider ETH side and `smaller_btc_cap` the narrower BTC side. `worst_before_delivery` is signed. Weekly rows with `zero_sale=True` remain in the ledger for audit and are excluded from reverse summaries. The swapped-width variant is the only baseline comparison with such rows. The quoted ticket uses the same expiry, widths, stress reserve and sizing rules in both directions, with the appropriate side of each book.

@@ -1,10 +1,12 @@
 # Weekly ETH / BTC relative volatility
 
-**Research decision — paper trade only.** Buy an ETH straddle, sell a BTC straddle and protect both sides of the short BTC position. Selling ETH wings covered **85% of the BTC protection premium** on average. It also gave up more in ETH payouts than it collected. Every structure tested on a fixed weekly schedule lost money on average.
+**Research decision — paper trade only.** At the assumed 3 bp of slippage per leg and standard fees, both directions lost money. Buying BTC and selling ETH improved the bare straddles from −$38.28 to −$15.65 per week. It also exposed the trade to much larger single-week losses.
+
+[Long BTC / short ETH results](REVERSE.md) · [Long ETH / short BTC results](#long-eth--short-btc) · [Method](METHOD.md)
 
 This is a trade on **how far the two assets finish from their strikes**. ETH can move sharply midweek and return to its strike for a zero gross payoff. The position has no dynamic delta hedge and does not directly capture the difference in realized variances.
 
-## Trade design
+## Long ETH / short BTC
 
 Review each Friday at 09:00 UTC. Use Deribit inverse options expiring together the following Friday at 08:00 UTC. For each asset choose the listed strike nearest its forward as the center. Round each wing to the nearest available out-of-the-money strike.
 
@@ -79,12 +81,13 @@ Python 3.11+ is sufficient for the research, tests and read-only quote tool. Run
 python -m unittest -v
 python research.py
 python ticket.py
+python ticket.py --reverse
 ```
 
-For a fresh paper ticket, replace the example date with the desired future Friday. The tool fills missing completed weeks from public data in memory, then checks live quotes. The eligible window runs from 09:00 until 09:10 UTC on the Friday seven days before expiry. The $500 example is a hypothetical stress budget, not an account allocation.
+The default ticket buys ETH and sells BTC. Add `--reverse` to buy BTC, sell ETH and reverse the wings at the same strikes. For a fresh paper ticket, replace the example date with the desired future Friday. The tool fills missing completed weeks from public data in memory, then checks live quotes. The eligible window runs from 09:00 until 09:10 UTC on the Friday seven days before expiry. The $500 example is a hypothetical stress budget, not an account allocation.
 
 ```bash
 python ticket.py --expiry 2026-12-25 --risk 500
 ```
 
-To rebuild the figure, install the optional plotting dependencies and run `python charts.py`. See [METHOD.md](METHOD.md) for historical refresh commands and limitations.
+To rebuild the figures, install the optional plotting dependencies and run `python charts.py`. See [METHOD.md](METHOD.md) for historical refresh commands and limitations.
