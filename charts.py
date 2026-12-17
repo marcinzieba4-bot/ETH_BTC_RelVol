@@ -1,0 +1,79 @@
+"""Render results/comparison.png from the reconstructed weekly P&Ls."""
+
+from pathlib import Path
+
+import matplotlib.dates as mdates
+import pandas as pd
+from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
+from matplotlib.ticker import FuncFormatter, MaxNLocator
+
+RESULTS = Path(__file__).parent / "results"
+COLORS = {
+    "Bare": "#647589",
+    "BTC protected": "#C35B13",
+    "Half ETH wings": "#008270",
+    "Both wings": "#2848B8",
+}
+INK, MUTED, GRID = "#162940", "#495E73", "#DCE4EB"
+
+
+def usd(x):
+    return ("−" if x < -0.5 else "") + f"${abs(x):,.0f}"
+
+
+def draw(source=RESULTS / "weekly.csv", output=RESULTS / "comparison.png"):
+    rows = pd.read_csv(source, parse_dates=["entry", "expiry"])
+    rows = rows[rows.variant.isin(COLORS)]
+    weekly = rows.pivot(index="expiry", columns="variant", values="pnl")[list(COLORS)]
+    if weekly.empty or weekly.isna().any().any():
+        raise ValueError("Each expiry needs a P&L for all four strategies")
+    start, end = rows.entry.min(), weekly.index.max()
+    equity = weekly.cumsum()
+    equity.loc[start] = 0
+    equity.sort_index(inplace=True)
+    stats = {
+        "Net P&L": equity.iloc[-1],
+        "Worst week": weekly.min(),
+        "Max drawdown": (equity - equity.cummax()).min(),
+    }
+
+    fig = Figure(figsize=(12, 8), facecolor="white")
+    fig.text(.046, .936, "ETH / BTC    •    WEEKLY OPTIONS", size=11, weight="bold", color=MUTED)
+    fig.text(.954, .936, f"{start:%d %b %Y}  –  {end:%d %b %Y}", size=11, ha="right", color=MUTED)
+    fig.text(.044, .872, "Cumulative net P&L by wing structure", size=23, weight="bold", color=INK)
+    fig.text(.046, .825, f"Historical reconstruction of {len(weekly)} weeks  ·  "
+             "$10,000 per asset each week  ·  No compounding", size=13, color=MUTED)
+
+    ax = fig.add_axes([.117, .335, .837, .45])
+    for name, color in COLORS.items():
+        ax.plot(equity.index, equity[name], lw=2.1, color=color)
+    ax.set_xlim(start, end)
+    ax.margins(y=.075)
+    ax.spines[:].set_visible(False)
+    ax.yaxis.set_major_locator(MaxNLocator(nbins=6, steps=[1, 2, 2.5, 5, 10]))
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda x, _: usd(x)))
+    ax.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=4, maxticks=9))
+    ax.xaxis.set_major_formatter(mdates.DateFormatter("%b %Y"))
+    ax.tick_params(length=0, pad=10, colors=MUTED, labelsize=11)
+    ax.grid(axis="y", color=GRID, lw=.9)
+    ax.axhline(0, color="#8D9CAD", lw=1.2, zorder=1.6)
+
+    # Keep the legend and the corresponding risk statistics in the same column.
+    for i, (name, color) in enumerate(COLORS.items()):
+        x = .315 + i * .178
+        fig.add_artist(Line2D([x-.018, x+.018], [.231, .231], color=color, lw=3.5,
+                              solid_capstyle="round", transform=fig.transFigure))
+        fig.text(x, .194, name, size=12, ha="center", color=color, weight="bold")
+        for j, values in enumerate(stats.values()):
+            fig.text(x, .146 - j * .048, usd(values[name]), size=13, ha="center",
+                     weight="bold" if j == 0 else "normal", color=INK)
+    for j, label in enumerate(stats):
+        y = .146 - j * .048
+        fig.add_artist(Line2D([.046, .954], [y+.031]*2, color=GRID, transform=fig.transFigure))
+        fig.text(.046, y, label, size=12, color=INK, weight="bold" if j == 0 else "normal")
+    fig.savefig(output, dpi=165)
+
+
+if __name__ == "__main__":
+    draw()

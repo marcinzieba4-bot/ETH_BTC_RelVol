@@ -1,0 +1,90 @@
+# Weekly ETH / BTC relative volatility
+
+**Research decision — paper trade only.** Buy an ETH straddle, sell a BTC straddle and protect both sides of the short BTC position. Selling ETH wings covered **85% of the BTC protection premium** on average. It also gave up more in ETH payouts than it collected. Every structure tested on a fixed weekly schedule lost money on average.
+
+This is a trade on **how far the two assets finish from their strikes**. ETH can move sharply midweek and return to its strike for a zero gross payoff. The position has no dynamic delta hedge and does not directly capture the difference in realized variances.
+
+## Trade design
+
+Review each Friday at 09:00 UTC. Use Deribit inverse options expiring together the following Friday at 08:00 UTC. For each asset choose the listed strike nearest its forward as the center. Round each wing to the nearest available out-of-the-money strike.
+
+| Asset | At the center | Below the center | Above the center |
+|---|---|---|---|
+| ETH | Buy call and put | Sell put near −10% | Sell call near +10% |
+| BTC | Sell call and put | Buy put near −5% | Buy call near +5% |
+
+Use the same underlying quantity on all four legs **within each asset**. Match ETH and BTC in entry USD index notional. Keep BTC fully covered even when testing a smaller ETH wing sale. Hold to expiry. Never increase size after losses. Tighter BTC wings limit the short exposure sooner. Wider ETH wings leave room for ETH to keep earning after the BTC payout has stopped growing.
+
+### What the wings cost
+
+The test covers **104 consecutive weeks** from 13 December 2024 through 11 December 2026. Each week resets to $10,000 per asset, with fractional quantities to isolate the structures. These are modeled USD changes, with no compounding. Entry premiums use reconstructed marks with 3 basis points of adverse execution per leg. Net P&L includes trading and delivery fees.
+
+| Weekly structure | Mean opening debit¹ | Mean net P&L | Win rate | Worst week | Best week |
+|---|---:|---:|---:|---:|---:|
+| Bare straddles, risk benchmark only | $232.77 | −$38.28 | 34.6% | −$1,032 | +$2,024 |
+| Buy BTC protection | $391.38 | −$51.29 | 29.8% | −$784 | +$2,146 |
+| Also sell half-size ETH wings | $329.43 | −$59.38 | 29.8% | −$709 | +$1,264 |
+| Also sell full-size ETH wings | $267.49 | **−$67.48** | 36.5% | **−$633** | +$517 |
+
+¹ Net premium plus entry fees. The half-size case keeps half of the additional ETH payoff beyond either wing.
+
+The BTC wings cost $152.63 and paid $146.00 per week on average. Selling full ETH wings brought in $129.65 and surrendered $139.76 per week on average. These comparisons include modeled slippage and exclude fees. The ETH sale reduced net P&L by **$16.18 per week** after its additional fees. The biggest improvement was the smaller single-week loss. Repeated small losses still produced a large drawdown.
+
+![Comparison of cumulative P&L and drawdowns](results/comparison.png)
+
+- **Before costs**, the fully winged package paid $203.70 against a reconstructed mark debit of $219.75, a $16.05 shortfall. Trading at marks with eligible combo fee discounts still lost $31.74 per week including fees.
+- All nine combinations of ETH widths 7.5%, 10%, 12.5% and BTC widths 4%, 5%, 6% had negative sample means. The full-wing baseline lost $34.53 per week in the first 52 weeks and $100.42 in the second 52.
+- Matching net option vega after wings required a median 1.51 times and as much as 6.32 times the BTC notional relative to ETH. It lost $46.24 per week on average and increased the worst observed loss to $741. Equal dollar sizing keeps risk easier to interpret. It leaves residual exposure to a common volatility move.
+
+[Weekly ledger](results/weekly.csv) · [Summary](results/summary.csv) · [Width, cost and sizing tests](results/sensitivity.csv) · [Data and calculations](METHOD.md)
+
+## When to skip
+
+For a paper test, price the full eight-leg structure each week and only consider it if the debit leaves room for a gain.
+
+1. Apply each of the **previous 26** completed weeks’ paired ETH and BTC settlement returns to today's index prices. Value today's exact strikes at those 26 pairs of hypothetical delivery prices.
+2. Average the net intrinsic payouts after delivery fees. Subtract **25 bp of ETH notional** for a buffer. This gives the maximum debit including entry fees. Skip if the quoted debit exceeds it.
+3. Require all eight quotes, sufficient displayed size, a risk budget that fits a whole lot, and a positive payoff at both ETH wings even against the wider BTC loss plus costs. Check collateral and margin separately.
+
+The price test alone passed **4 of 78** eligible weeks, all from 26 December 2025 through 30 January 2026. Two won and two lost, totaling +$294.72. Removing the best observation turns that into a loss. With 6 bp of slippage per leg and standard fees, none passed. A simpler rule buying whenever the ETH/BTC ATM implied-volatility ratio was below its previous 26-week median lost $57.95 per trade across 46 entries. These are exploratory tests on the same history. There is too little independent evidence to deploy the filter.
+
+## Example with quoted prices
+
+The [saved ticket](results/example.txt) uses public bids and asks observed on **17 December 2026 at 22:46 UTC** for expiry 25 December. This Thursday snapshot illustrates pricing outside the entry window. It is not a current order or fill.
+
+| Leg | Quantity per option | Strikes |
+|---|---:|---|
+| Buy ETH straddle | 3 ETH | 1,470 put and call |
+| Sell ETH wings | 3 ETH | 1,330 put and 1,600 call |
+| Sell BTC straddle | 0.1 BTC | 46,000 put and call |
+| Buy BTC wings | 0.1 BTC | 44,000 put and 48,000 call |
+
+**Skip.** The $98.93 premium and $10.79 entry fees add up to $109.72. The trailing payout estimate is $56.80, giving a $45.75 debit limit after the buffer. With BTC at its center, ETH needs to finish more than $36.57 from 1,470 to cover the entry cost. At or beyond either BTC wing, ETH needs a move of more than $103.24. Both thresholds exclude delivery fees.
+
+The maximum BTC intrinsic loss is $200. The worst outcome before delivery fees is **−$309.72** when ETH finishes at 1,470 and BTC reaches or passes a wing. The following scenarios include estimated delivery fees.
+
+| ETH delivery / BTC delivery | 44,000 | 46,000 | 48,000 |
+|---|---:|---:|---:|
+| 1,330 | +$109.02 | +$309.68 | +$108.96 |
+| 1,470 | −$310.38 | −$109.72 | −$310.44 |
+| 1,600 | +$78.90 | +$279.56 | +$78.84 |
+
+Deribit inverse options settle in coin. These USD figures assume conversion of premiums at entry and intrinsic payouts at delivery. Coin collateral, changing USD delivery fees, liquidation and incomplete fills can all change account losses. A capped expiry payoff does not guarantee a margin limit.
+
+## Run locally
+
+Python 3.11+ is sufficient for the research, tests and read-only quote tool. Run from the repository root. No keys are required. No code submits orders.
+
+```bash
+python -m unittest -v
+python research.py
+python ticket.py
+```
+
+For a fresh paper ticket, replace the example date with the desired future Friday. The tool fills missing completed weeks from public data in memory, then checks live quotes. The eligible window runs from 09:00 until 09:10 UTC on the Friday seven days before expiry. The $500 example is a hypothetical stress budget, not an account allocation.
+
+```bash
+python ticket.py --expiry 2026-12-25 --risk 500
+```
+
+To rebuild the figure, install the optional plotting dependencies and run `python charts.py`. See [METHOD.md](METHOD.md) for historical refresh commands and limitations.
