@@ -1,0 +1,15 @@
+horizon_months,cost_bp,benchmark,starts,higher_calmar,shorter_observed,equal_observed,longer_observed,higher_and_shorter_observed,higher_and_no_longer_observed,both_longest_completed,higher_and_shorter_both_completed
+36,3,double2,201,125,125,0,76,125,125,156,80
+36,3,double4,201,60,0,98,103,0,8,129,0
+36,4,double2,201,18,18,0,183,18,18,200,17
+36,4,double4,201,60,0,29,172,0,17,129,0
+36,10,double2,201,0,0,0,201,0,0,201,0
+36,10,double4,201,62,0,0,201,0,0,129,0
+24,3,double2,567,443,136,328,103,136,443,361,135
+24,3,double4,567,392,0,343,224,0,322,354,0
+24,10,double2,567,310,11,327,229,11,310,362,10
+24,10,double4,567,380,0,325,242,0,296,357,0
+12,3,double2,932,720,142,702,88,141,673,406,139
+12,3,double4,932,536,1,694,237,1,359,407,1
+12,10,double2,932,576,148,656,128,147,511,404,146
+12,10,double4,932,471,0,617,315,0,283,404,0

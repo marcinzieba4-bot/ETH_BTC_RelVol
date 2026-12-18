@@ -29,11 +29,13 @@ def recovery_price(qty, entry, carry, loss, fee, scale):
     return ticks / scale
 
 
-def simulate(bars, ranges, signal, cap, move, cost_bp, mode, fill="touch"):
+def simulate(bars, ranges, signal, cap, move, cost_bp, mode, fill="touch", *, scale_extra=None):
     """Run on contiguous perpetual H4 bars, using closed H4 or daily signals.
 
     hold keeps the original sign-change exit. wait closes and waits for a new
     sign. resume closes and immediately re-enters at base, paying both fills.
+    Optional scale_extra(entry_time, drawdown) scales only the incremental
+    exposure. The underlying progression continues to count consecutive losses.
     """
     if mode not in ("hold", "wait", "resume") or fill not in ("touch", "through", "open", "no_reserve"):
         raise ValueError("Unknown exit or fill rule")
@@ -45,18 +47,28 @@ def simulate(bars, ranges, signal, cap, move, cost_bp, mode, fill="touch"):
     # This raises the limit. The new trade itself books that fee just once.
     reserve = cta.BASE * fee if mode == "resume" and fill != "no_reserve" else 0.
     balance, multiple, last_loss = 1., 1., 0.
+    peak = 1.
     position, blocked = None, 0
     trades, path = [], []
 
     def enter(price, stamp, reason):
-        size = cta.BASE * multiple
+        actual = multiple
+        details = {}
+        if scale_extra is not None:
+            drawdown = max(0., 1 - balance / peak)
+            factor = scale_extra(stamp, drawdown) if multiple > 1 else 1.
+            if not 0 <= factor <= 1:
+                raise ValueError("Incremental exposure factor must be in [0, 1]")
+            actual = 1 + (multiple-1) * factor
+            details = dict(raw_multiplier=multiple, entry_drawdown=drawdown, extra_factor=factor)
+        size = cta.BASE * actual
         if trades and trades[-1]["exit_day"] == stamp and (
                 reason == "base_reset" or trades[-1]["exit_at"] == "open"):
             trades[-1]["next_entry_fee"] = fee * size
         return dict(entry_day=stamp, entry_reason=reason, direction=direction,
                     signal_bar=signal_time, signal_line=value, price=price,
-                    qty=direction*size/price, multiplier=multiple, notional=size,
-                    prior_loss=last_loss, carry=0., limit_price=None)
+                    qty=direction*size/price, multiplier=actual, notional=size,
+                    prior_loss=last_loss, carry=0., limit_price=None, **details)
 
     def close(price, stamp, reason, at):
         nonlocal position, balance, multiple, last_loss
@@ -70,7 +82,7 @@ def simulate(bars, ranges, signal, cap, move, cost_bp, mode, fill="touch"):
         trades.append(dict(**position, exit_day=stamp, exit_at=at, exit_reason=reason,
                            exit_price=price, days=(stamp-position["entry_day"])/DAY,
                            gross=gross, fees=costs, pnl=pnl, balance=balance, next_entry_fee=0.))
-        multiple = next_multiplier(position["multiplier"], pnl, cta.BASE, cap, move)
+        multiple = next_multiplier(multiple, pnl, cta.BASE, cap, move)
         last_loss = max(0., -pnl)
         position = None
 
@@ -121,6 +133,7 @@ def simulate(bars, ranges, signal, cap, move, cost_bp, mode, fill="touch"):
             else:
                 marked += (position["qty"] * (b.perp_close - position["price"])
                            + position["carry"] - fee * position["notional"])
+        peak = max(peak, marked)
         path.append(dict(day=now, equity=marked, notional=position["notional"] if position else 0.))
     if not isclose(balance, 1 + sum(t["pnl"] for t in trades), abs_tol=1e-11):
         raise ArithmeticError("Cash reconciliation failed")

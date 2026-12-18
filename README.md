@@ -1,5 +1,9 @@
 # ETH / BTC trend and weekly relative volatility
 
+## Adaptive sizing and time to regain an equity high
+
+**[Slow H4 across 201 three-year starts](ADAPTIVE.md)** · Combining volatility and drawdown limits cut the worst drawdown from 26.1% with 4× doubling to 18.9%. It never shortened the longest wait for a new high. Volatility-only sizing nearly matched the 4× median Calmar (0.645 vs 0.650) and improved both Calmar and recovery in 60 starts. Its advantage depended heavily on one reversal. [Chart](results/adaptive.png) · [Results](results/adaptive_summary.csv) · [Follow-up](results/adaptive_followup.csv)
+
 ## Calmar ratio and recovery speed
 
 **[Which ETH/BTC rule works best?](CALMAR.md)** · Slow four-hour MACD with doubling up to 4× base and a reset after recovery ranked second on full-period Calmar (0.576) and first on average recovery time capped at 90 days. The median loss recovered in 3.5 days. The account took 360 days to regain a previous high. A later start raised maximum drawdown from 11.62% to 25.70%, making the 2× cap worth paper testing alongside it. [Chart](results/calmar.png) · [Rankings](results/calmar.csv) · [Start dates](results/calmar_starts.csv)
