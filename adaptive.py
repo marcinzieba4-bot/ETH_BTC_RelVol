@@ -91,7 +91,7 @@ def recovery_metrics(path, max_dd_pct):
     return risk
 
 
-def simulate(bars, ranges, signal, vol, model, cost):
+def simulate(bars, ranges, signal, vol, model, cost, *, exit_rule="loss", fill="touch"):
     if model not in MAIN + CONTROLS:
         raise ValueError("Unknown model")
     cap = 2 if model == "double2" else 4
@@ -100,11 +100,12 @@ def simulate(bars, ranges, signal, vol, model, cost):
         return factor(model, *vol[stamp], dd)
 
     scale = None if model in ("double2", "double4") else adjust
-    return recovery.simulate(bars, ranges, signal, cap, None, cost, "resume", scale_extra=scale)
+    return recovery.simulate(bars, ranges, signal, cap, None, cost, "resume", fill,
+                             scale_extra=scale, exit_rule=exit_rule)
 
 
-def run_window(bars, ranges, signal, vol, model, cost):
-    trades, path = simulate(bars, ranges, signal, vol, model, cost)
+def run_window(bars, ranges, signal, vol, model, cost, *, exit_rule="loss", fill="touch"):
+    trades, path = simulate(bars, ranges, signal, vol, model, cost, exit_rule=exit_rule, fill=fill)
     start, stop = bars[0].day, bars[-1].day+h4.STEP
     values = [1.] + [p["equity"] for p in path]
     stats = calmar.performance(values, (stop-start)/DAY)

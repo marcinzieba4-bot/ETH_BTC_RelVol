@@ -1,4 +1,4 @@
-"""Close a post-loss ETHBTC position when its net profit covers the last loss."""
+"""ETHBTC recovery orders targeting the prior net loss or a locked equity high."""
 from datetime import UTC, datetime
 from math import ceil, floor, isclose
 from statistics import median
@@ -29,16 +29,21 @@ def recovery_price(qty, entry, carry, loss, fee, scale):
     return ticks / scale
 
 
-def simulate(bars, ranges, signal, cap, move, cost_bp, mode, fill="touch", *, scale_extra=None):
+def simulate(bars, ranges, signal, cap, move, cost_bp, mode, fill="touch", *, scale_extra=None,
+             exit_rule="loss"):
     """Run on contiguous perpetual H4 bars, using closed H4 or daily signals.
 
     hold keeps the original sign-change exit. wait closes and waits for a new
     sign. resume closes and immediately re-enters at base, paying both fills.
     Optional scale_extra(entry_time, drawdown) scales only the incremental
-    exposure. The underlying progression continues to count consecutive losses.
+    exposure. With exit_rule="high", lock the prior closing high on the first
+    loss. Partial wins hold the size rung until that high is restored net of fees.
     """
     if mode not in ("hold", "wait", "resume") or fill not in ("touch", "through", "open", "no_reserve"):
         raise ValueError("Unknown exit or fill rule")
+    if exit_rule not in ("loss", "high") or (exit_rule == "high" and
+            (mode != "resume" or move is not None or fill == "no_reserve")):
+        raise ValueError("High recovery requires doubling and a funded base re-entry")
     if not 0 <= cost_bp < 10000 or cap < 1:
         raise ValueError("Invalid costs or cap")
     line, prior = signal
@@ -47,7 +52,8 @@ def simulate(bars, ranges, signal, cap, move, cost_bp, mode, fill="touch", *, sc
     # This raises the limit. The new trade itself books that fee just once.
     reserve = cta.BASE * fee if mode == "resume" and fill != "no_reserve" else 0.
     balance, multiple, last_loss = 1., 1., 0.
-    peak = 1.
+    peak, goal = 1., None
+    peak_at, goal_at = bars[0].day, None
     position, blocked = None, 0
     trades, path = [], []
 
@@ -61,6 +67,9 @@ def simulate(bars, ranges, signal, cap, move, cost_bp, mode, fill="touch", *, sc
                 raise ValueError("Incremental exposure factor must be in [0, 1]")
             actual = 1 + (multiple-1) * factor
             details = dict(raw_multiplier=multiple, entry_drawdown=drawdown, extra_factor=factor)
+        if exit_rule == "high":
+            details.update(recovery_high=goal, high_at=goal_at, raw_multiplier=multiple,
+                           entry_balance=balance)
         size = cta.BASE * actual
         if trades and trades[-1]["exit_day"] == stamp and (
                 reason == "base_reset" or trades[-1]["exit_at"] == "open"):
@@ -71,20 +80,39 @@ def simulate(bars, ranges, signal, cap, move, cost_bp, mode, fill="touch", *, sc
                     prior_loss=last_loss, carry=0., limit_price=None, **details)
 
     def close(price, stamp, reason, at):
-        nonlocal position, balance, multiple, last_loss
+        nonlocal position, balance, multiple, last_loss, goal, goal_at
         q = position["qty"]
         gross = q * (price - position["price"])
         costs = fee * abs(q) * (position["price"] + price)
         pnl = gross + position["carry"] - costs
-        if reason == "target" and pnl < position["prior_loss"] + reserve - 1e-12:
-            raise ArithmeticError("Target did not cover prior net loss")
+        if reason == "target" and pnl < required_profit() - 1e-12:
+            raise ArithmeticError("Target did not cover recovery and re-entry costs")
         balance += pnl
         trades.append(dict(**position, exit_day=stamp, exit_at=at, exit_reason=reason,
                            exit_price=price, days=(stamp-position["entry_day"])/DAY,
                            gross=gross, fees=costs, pnl=pnl, balance=balance, next_entry_fee=0.))
-        multiple = next_multiplier(multiple, pnl, cta.BASE, cap, move)
+        if exit_rule == "loss":
+            multiple = next_multiplier(multiple, pnl, cta.BASE, cap, move)
+        elif reason != "cutoff":
+            # Use only the historical high before the first loss. Keep it
+            # fixed even when a reversal realizes only part of the deficit.
+            if goal is None and pnl < 0:
+                goal, goal_at = peak, peak_at
+            fee_due = reserve if direction else 0.
+            if goal is not None and balance - fee_due >= goal - 1e-12:
+                goal, goal_at, multiple = None, None, 1.
+            elif reason == "target":
+                raise ArithmeticError("Recovery order fell short of the net high")
+            elif pnl < 0:
+                multiple = min(cap, 2 * multiple)
+            # A positive or flat reversal below the goal keeps the raw rung.
         last_loss = max(0., -pnl)
         position = None
+
+    def required_profit():
+        if exit_rule == "high":
+            return goal - balance + reserve if goal is not None else 0.
+        return last_loss + reserve if last_loss else 0.
 
     for b in bars:
         now, op = b.day, b.perp_open
@@ -105,10 +133,11 @@ def simulate(bars, ranges, signal, cap, move, cost_bp, mode, fill="touch", *, sc
         if not position and direction and not blocked:
             position = enter(op, now, "signal")
 
-        if position and position["prior_loss"] > 0 and mode != "hold":
+        required = required_profit() if position and mode != "hold" else 0.
+        if required > 0:
             scale = 1_000_000 if now >= FINE_GRID else 100_000
             price = recovery_price(position["qty"], position["price"], position["carry"],
-                                   position["prior_loss"] + reserve, fee, scale)
+                                   required, fee, scale)
             position["limit_price"] = price
             high, low = ranges[now]
             # 'through' requires one further tick before attributing a fill.
@@ -133,7 +162,8 @@ def simulate(bars, ranges, signal, cap, move, cost_bp, mode, fill="touch", *, sc
             else:
                 marked += (position["qty"] * (b.perp_close - position["price"])
                            + position["carry"] - fee * position["notional"])
-        peak = max(peak, marked)
+        if marked >= peak:
+            peak, peak_at = marked, now+STEP
         path.append(dict(day=now, equity=marked, notional=position["notional"] if position else 0.))
     if not isclose(balance, 1 + sum(t["pnl"] for t in trades), abs_tol=1e-11):
         raise ArithmeticError("Cash reconciliation failed")

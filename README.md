@@ -1,5 +1,9 @@
 # ETH / BTC trend and weekly relative volatility
 
+## Exit when the previous equity high is restored
+
+**[Equity-high recovery on slow H4](EQUITY_HIGH.md)** · Switching from last-loss recovery to a fee-covered equity high improved both Calmar and the longest time underwater for 2× doubling on all 201 three-year starts. With the new exit, 2× led on median Calmar (0.544), while volatility-adjusted 4× shortened the median longest drawdown from 290 to 211 days at the cost of deeper losses. All three-year starts shared the same January 2024 peak. [Chart](results/high.png) · [Results](results/high_summary.csv) · [Recovery orders](results/high_cycles.csv)
+
 ## Adaptive sizing and time to regain an equity high
 
 **[Slow H4 across 201 three-year starts](ADAPTIVE.md)** · Combining volatility and drawdown limits cut the worst drawdown from 26.1% with 4× doubling to 18.9%. It never shortened the longest wait for a new high. Volatility-only sizing nearly matched the 4× median Calmar (0.645 vs 0.650) and improved both Calmar and recovery in 60 starts. Its advantage depended heavily on one reversal. [Chart](results/adaptive.png) · [Results](results/adaptive_summary.csv) · [Follow-up](results/adaptive_followup.csv)
