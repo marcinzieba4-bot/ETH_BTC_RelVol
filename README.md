@@ -1,5 +1,7 @@
 # ETH / BTC trend and weekly relative volatility
 
+**[Two-sided ETH/BTC strategy](TWO_SIDED.md)** · Go long on positive daily MACD and short on negative MACD. Compare both sides on one account, with fixed sizing or capped doubling. [Chart](results/two_sided.png) · [Trades](results/two_sided_trades.csv)
+
 **[Daily ETH/BTC MACD and capped martingale study](CTA.md)** · Short the pair when EMA(12) is below EMA(26). The 2× cap gained 25.85% in BTC with a 16.90% drawdown over 20 trades. Two trades accounted for more than all profits. The same signal lost money on each fixed-size weekly straddle structure.
 
 ## Weekly options

@@ -61,6 +61,29 @@ class OptionFilter(unittest.TestCase):
             self.assertAlmostEqual(rows["MACD < 0"]["total_pnl"] + rows["MACD >= 0"]["total_pnl"],
                                    rows["all"]["total_pnl"])
 
+    def test_switch_exact_zero_missed_fill_and_separate_counters(self):
+        days = [date(2026, 1, 2) + timedelta(weeks=i) for i in range(7)]
+        signals = {d: (d - timedelta(days=1), v)
+                   for d, v in zip(days, [1, 0, -1, 1, 1, -1, 1])}
+        winged = {}
+        for asset, pnl in (("ETH", [-1, 9, 8, 9, 3, 5, 6]), ("BTC", [1, 9, -2, 1, 2, -4, 3])):
+            winged[asset] = {d: dict(entry=d, expiry=d + timedelta(weeks=1), pnl=p,
+                                     zero_sale=d == days[3] and asset == "ETH", premium=1,
+                                     slippage=1, trade_fees=1, delivery_fees=1, intrinsic=p + 3)
+                             for d, p in zip(days, pnl)}
+        stats, ledger = cta_options._switch(winged, signals)
+        self.assertEqual(len(stats), 10)
+        for row in stats:
+            self.assertAlmostEqual(row["total_pnl"], row["long_ETH_pnl"] + row["long_BTC_pnl"])
+            self.assertLessEqual(row["peak_multiplier"], row["cap"])
+        for counter, sizes in (("shared", [1, 2, 4, 1, 2]), ("independent", [1, 1, 2, 2, 1])):
+            trades = [r for r in ledger if r["mapping"] == "primary"
+                      and r["counter"] == counter and r["cap"] == 4]
+            self.assertEqual([r["multiplier"] for r in trades], sizes)
+            self.assertEqual([r["unit_pnl"] for r in trades], [-1, -2, 3, -4, 6])
+        inverse = [r for r in ledger if r["mapping"] == "inverse" and r["cap"] == 1]
+        self.assertEqual([r["unit_pnl"] for r in inverse], [1, 8, 1, 2, 5, 3])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,7 +4,7 @@ from dataclasses import replace
 from datetime import date
 
 from cta import (Bar, DAY, PERP_START, SPOT_START, load_bars, macd_line,
-                 order_check, simulate, stats, target)
+                 order_check, simulate, split_stats, stats, target)
 
 
 def fixture(prices, signals):
@@ -53,6 +53,14 @@ class TrendTests(unittest.TestCase):
         self.assertEqual(len(trades), 1)
         self.assertTrue(all(d["quantity"] == -.0025 for d in path))
 
+    def test_doubling_on_reversal_and_zero(self):
+        # A losing short, winning long, flat day, losing short, losing long.
+        bars, line = fixture([100,110,120,125,130,120,110], [-1,1,0,-1,1,-1,1])
+        for separate, expected in [(False, [1,2,1,2,4,1]), (True, [1,1,2,1,4,2])]:
+            trades, _ = simulate(bars, line, "two_sided", cap=4, separate=separate)
+            self.assertEqual([t["direction"] for t in trades], [-1,1,-1,1,-1,1])
+            self.assertEqual([t["multiplier"] for t in trades], expected)
+
     def test_weekly_uses_friday_open(self):
         bars, line = fixture([100+i for i in range(10)], [-1]*10)
         trades, _ = simulate(bars, line, cap=2, weekly=True)
@@ -92,6 +100,21 @@ class ResearchTests(unittest.TestCase):
                 self.assertAlmostEqual(totals["net_btc"], path[-1]["equity"]-1)
                 self.assertAlmostEqual(totals["net_btc"] - control["net_btc"],
                                        order_check(fixed, cap, trials=10)["observed_gain_btc"])
+
+    def test_separate_paths_equal_one_account(self):
+        for cap in (1, 2, 4):
+            trades, path = simulate(self.bars, self.macd, "two_sided", cap, separate=True)
+            longs, long_path = simulate(self.bars, self.macd, "long_above", cap)
+            shorts, short_path = simulate(self.bars, self.macd, "short", cap)
+            for x, l, s in zip(path, long_path, short_path, strict=True):
+                self.assertAlmostEqual(x["equity"], l["equity"] + s["equity"] - 1)
+            split = split_stats(trades)
+            self.assertAlmostEqual(split["short_btc"], sum(t["pnl"] for t in shorts))
+            self.assertAlmostEqual(split["long_btc"], sum(t["pnl"] for t in longs))
+            self.assertEqual(split["long_trades"] + split["short_trades"], len(trades))
+            if self.bars[-1].day == date(2026,12,17):
+                expected = {1:6.437002, 2:19.580124, 4:13.072038}
+                self.assertAlmostEqual(stats(trades,path)["return_pct"], expected[cap], 5)
 
     def test_spot_short_borrow(self):
         settings = dict(market="spot", start=SPOT_START, cost_bp=5)

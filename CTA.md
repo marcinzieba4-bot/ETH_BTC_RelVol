@@ -2,6 +2,8 @@
 
 **The short-only rule with a 2× cap merits a paper test.** It made 25.85% in BTC with a 16.90% peak-to-trough drawdown. It had just 20 trades and two of them generated more than the total profit. The fixed-size signal underperformed a continuous short, and the 4× progression increased risk considerably.
 
+For the long and short contributions, [see the two-sided results](TWO_SIDED.md). The two-sided figures below use one shared loss counter.
+
 ## Trading rules
 
 1. Compute the MACD line on Binance ETH/BTC daily spot closes as EMA(12) minus EMA(26). The line uses the price in BTC per ETH. Use its sign directly. No histogram or 9-day signal-line crossover is involved.

@@ -73,12 +73,13 @@ def target(rule, value):
 
 
 def simulate(bars, macd, rule="short", cap=1, base=BASE, start=PERP_START,
-             market="perp", cost_bp=7, lag=1, borrow=0.0, weekly=False):
+             market="perp", cost_bp=7, lag=1, borrow=0.0, weekly=False, separate=False):
     """Price a fixed quantity from one signal change to the next.
 
     At midnight funding belongs to the old position. Exit first, update
     the loss counter, then open the new position. No size changes within
-    a trade. A flat period leaves the next multiplier unchanged.
+    a trade. A flat period leaves the next multiplier unchanged. With
+    separate=True, a loss only increases the next entry on the same side.
     """
     if market not in ("perp", "spot") or cap < 1 or lag < 1 or base <= 0 or cost_bp < 0:
         raise ValueError("Invalid execution or sizing settings")
@@ -86,7 +87,8 @@ def simulate(bars, macd, rule="short", cap=1, base=BASE, start=PERP_START,
     if not sample or sample[0].day != start:
         raise ValueError("Start day unavailable")
     fee = cost_bp / 10_000
-    equity, multiple, qty, carry = 1.0, 1, 0.0, 0.0
+    equity, qty, carry = 1.0, 0.0, 0.0
+    sizes = {-1: 1, 1: 1} if separate else {0: 1}
     trades, daily = [], []
     trade = None
     for b in sample:
@@ -111,9 +113,11 @@ def simulate(bars, macd, rule="short", cap=1, base=BASE, start=PERP_START,
         if review and trade and (direction != trade["direction"] or weekly):
             pnl = finish(op, "open")
             equity += pnl
-            multiple = min(cap, 2 * multiple) if pnl < 0 else 1
+            key = trade["direction"] if separate else 0
+            sizes[key] = min(cap, 2 * trade["multiplier"]) if pnl < 0 else 1
             trade, qty, carry = None, 0.0, 0.0
         if review and not trade and direction:
+            multiple = sizes[direction if separate else 0]
             qty = direction * base * multiple / op
             trade = dict(entry_day=b.day, signal_day=signal_day, macd=line, direction=direction,
                          multiplier=multiple, notional=base*multiple, qty=qty, price=op, days=0)
@@ -166,7 +170,7 @@ def stats(trades, daily):
 def study(bars, macd):
     rows, ledger, daily = [], [], {}
     for rule in ("short", "two_sided", "long_below", "long_above", "hold_short", "hold_long"):
-        for cap in ((1, 2, 4) if rule in ("short", "two_sided") else (1,)):
+        for cap in ((1, 2, 4) if rule in ("short", "two_sided", "long_above") else (1,)):
             sizing = "fixed" if cap == 1 else f"cap{cap}"
             trades, path = simulate(bars, macd, rule, cap)
             result = stats(trades, path)
@@ -184,6 +188,48 @@ def study(bars, macd):
     write("cta_summary.csv", rows)
     write("cta_daily.csv", list(daily.values()), digits=12)
     write("cta_trades.csv", ledger, digits=12)
+
+
+def split_stats(trades):
+    """Attribute net BTC P&L to the long and short trades in one account."""
+    result = {}
+    for name, direction in (("long", 1), ("short", -1)):
+        subset = [t for t in trades if t["direction"] == direction]
+        days = sum(t["days"] for t in subset)
+        exposure = sum(t["days"] * t["notional"] for t in subset)
+        result[name + "_trades"] = len(subset)
+        result[name + "_wins"] = sum(t["pnl"] > 0 for t in subset)
+        result[name + "_days"] = days
+        result[name + "_avg_size"] = exposure / days if days else 0
+        result[name + "_btc"] = sum(t["pnl"] for t in subset)
+    return result
+
+
+def two_sided(bars, line):
+    """Daily reversals, with comparisons on identical signals and costs."""
+    scenarios = [("fixed", 1, False), ("shared2", 2, False), ("separate2", 2, True),
+                 ("shared4", 4, False), ("separate4", 4, True)]
+    longs = simulate(bars, line, "long_above")[1]
+    shorts = simulate(bars, line, "short")[1]
+    daily = [dict(day=l["day"], long_btc=l["equity"]-1, short_btc=s["equity"]-1)
+             for l, s in zip(longs, shorts, strict=True)]
+    summary, ledger = [], []
+    for name, cap, separate in scenarios:
+        trades, path = simulate(bars, line, "two_sided", cap, separate=separate)
+        split = split_stats(trades)
+        # Match time-weighted entry notionals separately for positive and
+        # negative periods. This benchmark uses the whole sample in hindsight.
+        control = sum(split[k+"_avg_size"] / BASE * daily[-1][k+"_btc"]
+                      for k in ("long", "short"))
+        summary.append(dict(sizing=name, **split, **stats(trades, path),
+                            side_matched_net_btc=control))
+        ledger.extend(dict(sizing=name, **t) for t in trades)
+        for day, point in zip(daily, path, strict=True):
+            day[name] = point["equity"]
+    write("two_sided_summary.csv", summary, digits=10)
+    write("two_sided_daily.csv", daily, digits=12)
+    write("two_sided_trades.csv", ledger, digits=12)
+    return summary
 
 
 def order_check(trades, cap, trials=10000):
@@ -235,10 +281,15 @@ def checks(bars, line):
             for cap in (1, 2, 4):
                 trades, path = simulate(sample, line, rule, cap, **kwargs)
                 rows.append(dict(scenario=label, start=path[0]["day"], end=path[-1]["day"],
-                                 rule=rule, cap=cap, **stats(trades, path)))
+                                 rule=rule, cap=cap, **stats(trades, path), **split_stats(trades)))
                 if label == "perp baseline" and cap == 1 and trades:
                     for m in (2, 4):
                         order.append(dict(rule=rule, cap=m, **order_check(trades, m)))
+        for cap in (2, 4):
+            trades, path = simulate(sample, line, "two_sided", cap, separate=True, **kwargs)
+            rows.append(dict(scenario=label, start=path[0]["day"], end=path[-1]["day"],
+                             rule="two_sided_separate", cap=cap, **stats(trades, path),
+                             **split_stats(trades)))
     write("cta_checks.csv", rows)
     write("cta_order.csv", order)
 
@@ -271,9 +322,12 @@ def run():
     bars = load_bars()
     line = macd_line(bars)
     study(bars, line)
+    two_sided(bars, line)
     checks(bars, line)
     cta_options.run(line)
     print((OUT/"cta_summary.csv").read_text())
+    print("Two-sided daily performance by sizing rule")
+    print((OUT/"two_sided_summary.csv").read_text())
     print(signal(bars))
 
 
