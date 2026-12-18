@@ -1,5 +1,9 @@
 # ETH / BTC trend and weekly relative volatility
 
+## Four-hour ETH/BTC recovery study
+
+**[Four-hour MACD and shared martingale](H4.md)** · At 3 bp per fill, doubling up to 4× shortened median realized recovery from 59.2 to 47.7 days. Maximum drawdown rose from 17.11% to 32.02%. Every H4 account was still below its previous peak after 480 days. [Chart](results/h4.png) · [Trades](results/h4_trades.csv) · [Recovery ledger](results/h4_losses.csv)
+
 ## Daily ETH/BTC trend
 
 **[Critical review](AUDIT.md)** · The longer spot simulation contained 12 consecutive losses. Both 2× rules lost 36.49% of starting capital during that run. The review also checks loss size, market direction and execution volume.
@@ -91,6 +95,7 @@ Python 3.11+ is sufficient for the research, tests and read-only quote tool. Run
 
 ```bash
 python -m unittest -v
+python h4.py
 python cta.py
 python cta.py --latest
 python research.py
@@ -106,4 +111,4 @@ The default ticket buys ETH and sells BTC. Add `--reverse` to buy BTC, sell ETH 
 python ticket.py --expiry 2026-12-25 --risk 500
 ```
 
-To rebuild the figures, install the optional plotting dependencies and run `python signal_chart.py` and `python charts.py`. See [METHOD.md](METHOD.md) for historical refresh commands and limitations.
+To rebuild the figures, install the optional plotting dependencies and run `python h4_chart.py`, `python signal_chart.py` and `python charts.py`. See [METHOD.md](METHOD.md) for historical refresh commands and limitations.

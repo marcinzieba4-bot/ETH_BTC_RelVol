@@ -45,7 +45,7 @@ def load_bars(path=DATA):
 
 
 def macd_line(bars, fast=12, slow=26):
-    """Daily spot MACD line, timestamped by the closing candle's UTC date."""
+    """Spot MACD line keyed by the UTC start of each completed candle."""
     if not 0 < fast < slow:
         raise ValueError("Require positive fast period below slow period")
     f = s = bars[0].spot_close
@@ -57,13 +57,13 @@ def macd_line(bars, fast=12, slow=26):
     return series
 
 
-def signal_line(bars, period=9):
-    """MACD signal line, EMA(9) of the close-based EMA(12) minus EMA(26)."""
+def signal_line(bars, period=9, *, fast=12, slow=26):
+    """EMA of the close-based MACD line, defaulting to (12, 26, 9)."""
     if period < 1:
         raise ValueError("Signal period must be positive")
     signal = {}
     value = 0.0  # Both price EMAs start at the first close.
-    for day, raw in macd_line(bars).items():
+    for day, raw in macd_line(bars, fast, slow).items():
         value += 2 / (period + 1) * (raw - value)
         signal[day] = value
     return signal
@@ -87,18 +87,24 @@ def target(rule, value):
 
 def simulate(bars, macd, rule="short", cap=1, base=BASE, start=PERP_START,
              market="perp", cost_bp=7, lag=1, borrow=0.0, weekly=False, separate=False,
-             recovery_move=None):
+             recovery_move=None, *, interval=DAY, signal_dates=None):
     """Price a fixed quantity from one signal change to the next.
 
     At midnight funding belongs to the old position. Exit first, update
     the loss counter, then open the new position. No size changes within
     a trade. A flat period leaves the next multiplier unchanged. With
     separate=True, a loss only increases the next entry on the same side.
+
+    For intraday replays, interval is the marking step and signal_dates
+    maps each execution bar to the open time of a completed signal candle.
+    In that mode the legacy "days" field counts active bars.
     """
     if market not in ("perp", "spot") or cap < 1 or lag < 1 or base <= 0 or cost_bp < 0:
         raise ValueError("Invalid execution or sizing settings")
     if separate and recovery_move is not None:
         raise ValueError("Loss-based sizing uses one shared account")
+    if interval.total_seconds() <= 0 or (signal_dates is not None and lag != 1):
+        raise ValueError("Invalid bar interval or overlapping lag specifications")
     sample = [b for b in bars if b.day >= start]
     if not sample or sample[0].day != start:
         raise ValueError("Start day unavailable")
@@ -107,11 +113,13 @@ def simulate(bars, macd, rule="short", cap=1, base=BASE, start=PERP_START,
     sizes = {-1: 1, 1: 1} if separate else {0: 1}
     trades, daily = [], []
     trade = None
-    for b in sample:
+    for i, b in enumerate(sample):
         op, close = (b.perp_open, b.perp_close) if market == "perp" else (b.spot_open, b.spot_close)
         if op is None or close is None:
             raise ValueError("Missing execution price")
-        signal_day = b.day - lag * DAY
+        signal_day = signal_dates[b.day] if signal_dates is not None else b.day - lag * interval
+        if signal_day + interval > b.day:
+            raise ValueError("Signal candle has not closed")
         line = macd[signal_day]
         direction = target(rule, line)
         review = not weekly or b.day.weekday() == 4
@@ -142,7 +150,9 @@ def simulate(bars, macd, rule="short", cap=1, base=BASE, start=PERP_START,
             if market == "perp":
                 carry -= qty * b.funding_later
             elif qty < 0:
-                carry -= abs(qty) * close * borrow / 365
+                # Include elapsed time through any gaps in the early spot proxy.
+                span = sample[i+1].day - b.day if i+1 < len(sample) else interval
+                carry -= abs(qty) * close * borrow / 365 * (span / DAY)
         marked = equity
         if trade:
             marked += qty * (close - trade["price"]) + carry - fee * abs(qty) * trade["price"]
