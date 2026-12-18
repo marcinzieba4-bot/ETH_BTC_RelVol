@@ -1,5 +1,9 @@
 # ETH / BTC trend and weekly relative volatility
 
+## Calmar ratio and recovery speed
+
+**[Which ETH/BTC rule works best?](CALMAR.md)** · Slow four-hour MACD with doubling up to 4× base and a reset after recovery ranked second on full-period Calmar (0.576) and first on average recovery time capped at 90 days. The median loss recovered in 3.5 days. The account took 360 days to regain a previous high. A later start raised maximum drawdown from 11.62% to 25.70%, making the 2× cap worth paper testing alongside it. [Chart](results/calmar.png) · [Rankings](results/calmar.csv) · [Start dates](results/calmar_starts.csv)
+
 ## Exit after recovering the last loss
 
 **[Taking profit on H4 and daily signals](RECOVERY.md)** · Close the position when net profit covers the last loss and costs. Compare waiting for a signal change with immediately reopening at normal size. With 2× doubling, the H4 wait rule recovered 60 of 95 eligible losses within 30 days. It earned 7.98% at 3 bp per fill but lost 6.61% at 10 bp. [Chart](results/recovery.png) · [Results](results/recovery_summary.csv)
