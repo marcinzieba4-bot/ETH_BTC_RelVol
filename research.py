@@ -148,13 +148,13 @@ def summary(name, rows):
                 max_dd=dd, se_iid=stdev(p)/sqrt(len(p)) if len(p)>1 else None)
 
 
-def write(name, rows):
+def write(name, rows, *, digits=6):
     fields = list(dict.fromkeys(k for r in rows for k in r))
     with (OUT/name).open("w", newline="") as out:
         writer = csv.DictWriter(out, fields, lineterminator="\n")
         writer.writeheader()
         for row in rows:
-            writer.writerow({k: round(v, 6) if isinstance(v, float) else v for k, v in row.items()})
+            writer.writerow({k: round(v, digits) if isinstance(v, float) else v for k, v in row.items()})
 
 
 def reverse_summary(name, rows):

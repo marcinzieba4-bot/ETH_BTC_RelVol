@@ -1,4 +1,8 @@
-# Weekly ETH / BTC relative volatility
+# ETH / BTC trend and weekly relative volatility
+
+**[Daily ETH/BTC MACD and capped martingale study](CTA.md)** · Short the pair when EMA(12) is below EMA(26). The 2× cap gained 25.85% in BTC with a 16.90% drawdown over 20 trades. Two trades accounted for more than all profits. The same signal lost money on each fixed-size weekly straddle structure.
+
+## Weekly options
 
 **Research decision — paper trade only.** At the assumed 3 bp of slippage per leg and standard fees, both directions lost money. Buying BTC and selling ETH improved the bare straddles from −$38.28 to −$15.65 per week. It also exposed the trade to much larger single-week losses.
 

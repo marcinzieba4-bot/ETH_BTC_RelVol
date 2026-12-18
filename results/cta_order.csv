@@ -1,0 +1,5 @@
+rule,cap,observed_gain_btc,shuffles,as_good_pct
+short,2,0.091806,10000,6.37
+short,4,0.021328,10000,51.52
+two_sided,2,0.032225,10000,44.81
+two_sided,4,0.242444,10000,23.22
