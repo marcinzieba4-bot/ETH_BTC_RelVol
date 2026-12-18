@@ -1,5 +1,7 @@
 # ETH/BTC on the daily MACD signal line
 
+**[Critical review](AUDIT.md)** · The longer spot simulation contained 12 consecutive losses. Both 2× rules lost 36.49% of starting capital during that run. The review also checks loss size, market direction and execution volume.
+
 **The 2× loss-based rule earned 29.60% in BTC with an 18.62% maximum drawdown.** A constant position with the same average entry notional earned 19.12% with an 18.34% drawdown. The extra return depended on a few well-timed trades. With just 27 observations and weak results in an earlier spot test, I would keep this as a paper strategy.
 
 [Chart](results/signal.png) · [Summary](results/signal_summary.csv) · [Trades](results/signal_trades.csv) · [Daily signals and equity](results/signal_daily.csv)

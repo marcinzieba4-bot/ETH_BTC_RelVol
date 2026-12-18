@@ -2,6 +2,8 @@
 
 ## Daily ETH/BTC trend
 
+**[Critical review](AUDIT.md)** · The longer spot simulation contained 12 consecutive losses. Both 2× rules lost 36.49% of starting capital during that run. The review also checks loss size, market direction and execution volume.
+
 **[MACD signal line with shared position sizing](SIGNAL.md)** · Go long above zero and short below zero using the 9-day EMA of MACD(12,26). Size the next trade from the last realized net loss across both directions. [Chart](results/signal.png) · [Trades](results/signal_trades.csv) · [Weekly options switch](SIGNAL.md#weekly-straddles)
 
 From 1 June 2023 to 17 December 2026 the 2× loss-based rule gained **29.60% in BTC** with an **18.62% drawdown**. Fixed sizing gained 12.72% with a 12.40% drawdown. Just two of the 27 trades accounted for more than all the profits. The results warrant paper testing only.
