@@ -1,5 +1,9 @@
 # ETH / BTC trend and weekly relative volatility
 
+## Exit after recovering the last loss
+
+**[Taking profit on H4 and daily signals](RECOVERY.md)** · Close the position when net profit covers the last loss and costs. Compare waiting for a signal change with immediately reopening at normal size. With 2× doubling, the H4 wait rule recovered 60 of 95 eligible losses within 30 days. It earned 7.98% at 3 bp per fill but lost 6.61% at 10 bp. [Chart](results/recovery.png) · [Results](results/recovery_summary.csv)
+
 ## Four-hour ETH/BTC recovery study
 
 **[Four-hour MACD and shared martingale](H4.md)** · At 3 bp per fill, doubling up to 4× shortened median realized recovery from 59.2 to 47.7 days. Maximum drawdown rose from 17.11% to 32.02%. Every H4 account was still below its previous peak after 480 days. [Chart](results/h4.png) · [Trades](results/h4_trades.csv) · [Recovery ledger](results/h4_losses.csv)
@@ -96,6 +100,7 @@ Python 3.11+ is sufficient for the research, tests and read-only quote tool. Run
 ```bash
 python -m unittest -v
 python h4.py
+python recovery.py
 python cta.py
 python cta.py --latest
 python research.py

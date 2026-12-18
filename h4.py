@@ -82,13 +82,15 @@ def pct(count, n):
     return 100*count/n if n else None
 
 
-def loss_recovery(trades, end):
+def loss_recovery(trades, end, *, after_reentry=False):
     """From realized loss to first future trade close restoring its starting balance.
 
     Events can overlap. A study-end liquidation counts in P&L only.
     Fixed horizons include only losses with the entire horizon observable.
+    With after_reentry, check cash after an immediate new fill. Its fee is
+    already in that next trade's P&L, so it only affects the threshold here.
     """
-    closed = [t for t in trades if t["exit_at"] == "open"]
+    closed = [t for t in trades if t["exit_at"] != "close"]  # Include intrabar target fills.
     losses = []
     balance = 1.
     for i, t in enumerate(closed):
@@ -103,7 +105,8 @@ def loss_recovery(trades, end):
         total = t["pnl"]
         for j in range(i+1, len(closed)):
             total += closed[j]["pnl"]
-            if total >= 0:
+            threshold = closed[j]["next_entry_fee"] if after_reentry else 0.
+            if total >= threshold:
                 stamp = closed[j]["exit_day"]
                 result.update(restored_at=stamp, trades_to_restore=j-i, days_to_restore=(stamp-start)/DAY)
                 break
