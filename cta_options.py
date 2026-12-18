@@ -4,6 +4,7 @@ from math import isfinite
 from statistics import mean
 
 import research
+from sizing import SIGNAL_CASES, next_multiplier
 from strategy import BASE
 
 
@@ -19,24 +20,24 @@ def _signals(data, macd):
     return signals
 
 
-def _sizes(rows, cap, independent=False):
+def _sizes(rows, cap, independent=False, recovery_move=None):
     """Each entry follows the last eligible trade's settlement, even across gaps."""
     sizes = {}
     for row in rows:
         key = row["long_asset"] if independent else "shared"
         size = sizes.get(key, 1)
         yield size
-        sizes[key] = min(cap, size * 2) if row["pnl"] < 0 else 1
+        sizes[key] = next_multiplier(size, row["pnl"] * size, BASE, cap, recovery_move)
 
 
-def _summarize(label, rows, sizes, signals):
+def _summarize(label, rows, sizes, signals, signal_field="macd"):
     trades = []
     for row, size in zip(rows, sizes, strict=True):
         day, value = signals[row["entry"]]
         scaled = {k: row[k] * size for k in (
             "premium", "slippage", "trade_fees", "delivery_fees", "intrinsic", "pnl"
         )}
-        trades.append(dict(**label, signal_date=day, macd=value, entry=row["entry"],
+        trades.append(dict(**label, signal_date=day, **{signal_field: value}, entry=row["entry"],
                            expiry=row["expiry"], multiplier=size, notional_per_side=BASE * size,
                            unit_pnl=row["pnl"], **scaled))
     result = dict(**label, n=len(trades), total_units=sum(sizes))
@@ -51,7 +52,19 @@ def _summarize(label, rows, sizes, signals):
     return result, trades
 
 
-def _switch(winged, signals):
+def _plans(use_signal_line):
+    if use_signal_line:
+        for _, cap, move in SIGNAL_CASES:
+            sizing = "proportional" if move else ("fixed" if cap == 1 else "double")
+            yield dict(cap=cap, counter="shared", sizing=sizing, recovery_move=move)
+    else:
+        yield dict(cap=1, counter="fixed")
+        for cap in (2, 4):
+            for counter in ("shared", "independent"):
+                yield dict(cap=cap, counter=counter)
+
+
+def _switch(winged, signals, *, use_signal_line=False):
     """Choose one direction before each Friday entry, or neither at zero."""
     results, ledger = [], []
     for mapping, positive, negative in (("primary", "ETH", "BTC"), ("inverse", "BTC", "ETH")):
@@ -63,22 +76,48 @@ def _switch(winged, signals):
             row = winged[long][friday]
             if not row["zero_sale"]:
                 rows.append(dict(row, long_asset=long))
-        for cap in (1, 2, 4):
-            for counter in (("fixed",) if cap == 1 else ("shared", "independent")):
-                sizes = list(_sizes(rows, cap, independent=counter == "independent"))
-                label = dict(mapping=mapping, variant="Both wings", cap=cap, counter=counter)
-                stats, trades = _summarize(label, rows, sizes, signals)
-                for row, trade in zip(rows, trades, strict=True):
-                    trade["long_asset"] = row["long_asset"]
-                    trade["short_asset"] = "BTC" if row["long_asset"] == "ETH" else "ETH"
-                for asset in ("ETH", "BTC"):
-                    side = [t for t in trades if t["long_asset"] == asset]
-                    stats[f"long_{asset}_n"] = len(side)
-                    stats[f"long_{asset}_pnl"] = sum(t["pnl"] for t in side)
-                    stats[f"long_{asset}_max_dd"] = research.summary(asset, side).get("max_dd", 0)
-                results.append(stats)
-                ledger.extend(trades)
+        for plan in _plans(use_signal_line):
+            sizes = list(_sizes(rows, plan["cap"], independent=plan["counter"] == "independent",
+                                recovery_move=plan.get("recovery_move")))
+            label = dict(mapping=mapping, variant="Both wings", **plan)
+            field = "signal_line" if use_signal_line else "macd"
+            stats, trades = _summarize(label, rows, sizes, signals, field)
+            for row, trade in zip(rows, trades, strict=True):
+                trade["long_asset"] = row["long_asset"]
+                trade["short_asset"] = "BTC" if row["long_asset"] == "ETH" else "ETH"
+            for asset in ("ETH", "BTC"):
+                side = [t for t in trades if t["long_asset"] == asset]
+                stats[f"long_{asset}_n"] = len(side)
+                stats[f"long_{asset}_pnl"] = sum(t["pnl"] for t in side)
+                stats[f"long_{asset}_max_dd"] = research.summary(asset, side).get("max_dd", 0)
+            results.append(stats)
+            ledger.extend(trades)
     return results, ledger
+
+
+def run_signal(line: dict[date, float]):
+    """Weekly switches on the MACD signal line, with one sizing sequence per test."""
+    data = list(research.observations())
+    signals = _signals(data, line)
+
+    def evaluate(slip_bp):
+        # Repricing can turn winners into losses and change every later size.
+        winged = {}
+        for asset in ("ETH", "BTC"):
+            rows = research.evaluate(data, "Both wings", long_asset=asset, slip_bp=slip_bp)
+            winged[asset] = {row["entry"]: row for row in rows}
+        return _switch(winged, signals, use_signal_line=True)
+
+    results, ledger = evaluate(3)
+    sensitivity = [dict(slip_bp=3, **row) for row in results]
+    for bp in (4, 5):
+        scenarios, _ = evaluate(bp)
+        sensitivity.extend(dict(slip_bp=bp, **row) for row in scenarios)
+    research.OUT.mkdir(exist_ok=True)
+    research.write("signal_options.csv", results)
+    research.write("signal_options_weekly.csv", ledger, digits=12)
+    research.write("signal_options_costs.csv", sensitivity)
+    return results
 
 
 def run(macd: dict[date, float]):

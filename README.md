@@ -1,8 +1,12 @@
 # ETH / BTC trend and weekly relative volatility
 
-**[Two-sided ETH/BTC strategy](TWO_SIDED.md)** · Go long on positive daily MACD and short on negative MACD. Compare both sides on one account, with fixed sizing or capped doubling. [Chart](results/two_sided.png) · [Trades](results/two_sided_trades.csv)
+## Daily ETH/BTC trend
 
-**[Daily ETH/BTC MACD and capped martingale study](CTA.md)** · Short the pair when EMA(12) is below EMA(26). The 2× cap gained 25.85% in BTC with a 16.90% drawdown over 20 trades. Two trades accounted for more than all profits. The same signal lost money on each fixed-size weekly straddle structure.
+**[MACD signal line with shared position sizing](SIGNAL.md)** · Go long above zero and short below zero using the 9-day EMA of MACD(12,26). Size the next trade from the last realized net loss across both directions. [Chart](results/signal.png) · [Trades](results/signal_trades.csv) · [Weekly options switch](SIGNAL.md#weekly-straddles)
+
+From 1 June 2023 to 17 December 2026 the 2× loss-based rule gained **29.60% in BTC** with an **18.62% drawdown**. Fixed sizing gained 12.72% with a 12.40% drawdown. Just two of the 27 trades accounted for more than all the profits. The results warrant paper testing only.
+
+Earlier studies use the unsmoothed MACD line. See [both directions](TWO_SIDED.md) and [short only](CTA.md) for historical comparisons.
 
 ## Weekly options
 
@@ -21,7 +25,7 @@ Review each Friday at 09:00 UTC. Use Deribit inverse options expiring together t
 | ETH | Buy call and put | Sell put near −10% | Sell call near +10% |
 | BTC | Sell call and put | Buy put near −5% | Buy call near +5% |
 
-Use the same underlying quantity on all four legs **within each asset**. Match ETH and BTC in entry USD index notional. Keep BTC fully covered even when testing a smaller ETH wing sale. Hold to expiry. Never increase size after losses. Tighter BTC wings limit the short exposure sooner. Wider ETH wings leave room for ETH to keep earning after the BTC payout has stopped growing.
+Use the same underlying quantity on all four legs **within each asset**. Match ETH and BTC in entry USD index notional. Keep BTC fully covered even when testing a smaller ETH wing sale. Hold to expiry. The fixed-size options test resets to the base size every week. Tighter BTC wings limit the short exposure sooner. Wider ETH wings leave room for ETH to keep earning after the BTC payout has stopped growing.
 
 ### What the wings cost
 
@@ -85,10 +89,14 @@ Python 3.11+ is sufficient for the research, tests and read-only quote tool. Run
 
 ```bash
 python -m unittest -v
+python cta.py
+python cta.py --latest
 python research.py
 python ticket.py
 python ticket.py --reverse
 ```
+
+Run `python cta.py` for the signal-line study and `python cta.py --latest` for the latest completed daily signal. Use `python cta.py --legacy` to reproduce the earlier MACD line studies.
 
 The default ticket buys ETH and sells BTC. Add `--reverse` to buy BTC, sell ETH and reverse the wings at the same strikes. For a fresh paper ticket, replace the example date with the desired future Friday. The tool fills missing completed weeks from public data in memory, then checks live quotes. The eligible window runs from 09:00 until 09:10 UTC on the Friday seven days before expiry. The $500 example is a hypothetical stress budget, not an account allocation.
 
@@ -96,4 +104,4 @@ The default ticket buys ETH and sells BTC. Add `--reverse` to buy BTC, sell ETH 
 python ticket.py --expiry 2026-12-25 --risk 500
 ```
 
-To rebuild the figures, install the optional plotting dependencies and run `python charts.py`. See [METHOD.md](METHOD.md) for historical refresh commands and limitations.
+To rebuild the figures, install the optional plotting dependencies and run `python signal_chart.py` and `python charts.py`. See [METHOD.md](METHOD.md) for historical refresh commands and limitations.

@@ -4,7 +4,8 @@ from dataclasses import replace
 from datetime import date
 
 from cta import (Bar, DAY, PERP_START, SPOT_START, load_bars, macd_line,
-                 order_check, simulate, split_stats, stats, target)
+                 order_check, signal, signal_line, simulate, split_stats, stats, target)
+from sizing import SIGNAL_CASES, next_multiplier
 
 
 def fixture(prices, signals):
@@ -76,11 +77,78 @@ class TrendTests(unittest.TestCase):
         self.assertEqual(stats(flat,path)["net_btc"], 0)
 
 
+class SignalLineTests(unittest.TestCase):
+    def test_smoothing_can_delay_flip_and_uses_previous_close(self):
+        bars, _ = fixture([100, 99, 101.2, 103, 105], [0]*5)
+        raw, line = macd_line(bars), signal_line(bars)
+        d0, d1, d2, d3, d4 = [bar.day for bar in bars]
+        self.assertEqual(line[d0], 0)
+        self.assertAlmostEqual(line[d1], (-2/13 + 2/27) / 5)
+        self.assertAlmostEqual(line[d2], .8 * line[d1] + .2 * raw[d2])
+        self.assertGreater(raw[d2], 0)
+        self.assertLess(line[d2], 0)
+        self.assertIn("target short ETH/BTC", signal(bars[:3]))
+        trades, _ = simulate(bars, line, "two_sided", start=d1)
+        self.assertEqual([(t["direction"], t["entry_day"]) for t in trades],
+                         [(-1, d2), (1, d4)])
+        self.assertEqual(trades[1]["signal_day"], d3)
+
+    def test_scaled_loss_crosses_sides_then_shrinks_then_resets(self):
+        # The long loses 10%, the capped short loses 1%, then a long gains.
+        bars, line = fixture([100, 90, 90.9, 91], [1, -1, 1, -1])
+        trades, _ = simulate(bars, line, "two_sided", 2, recovery_move=.05, cost_bp=0)
+        self.assertAlmostEqual(trades[1]["pnl"], -.005)
+        for t, size in zip(trades, [.25, .50, .35, .25], strict=True):
+            self.assertAlmostEqual(t["notional"], size)
+        self.assertEqual(next_multiplier(2, 0, .25, 4, .05), 1)
+
+    def test_actual_costs_determine_next_size_across_flat_days(self):
+        bars, line = fixture([1, 1, 1, 1], [1, 1, 0, -1])
+        bars[1] = replace(bars[1], funding_later=.002)
+        bars[2] = replace(bars[2], funding_open=.003)
+        trades, path = simulate(bars, line, "two_sided", 4, recovery_move=.05, cost_bp=10)
+        self.assertEqual([r["quantity"] for r in path[:3]], [.25, .25, 0])
+        self.assertAlmostEqual(trades[0]["pnl"], -.25 * (.002 + .003 + .002))
+        self.assertAlmostEqual(trades[1]["qty"], -.285)
+
+    def test_reject_invalid_settings(self):
+        for move in (0, -1, float("nan")):
+            with self.assertRaises(ValueError):
+                next_multiplier(1, -.01, .25, 2, move)
+        bars, line = fixture([1, 2], [1, -1])
+        with self.assertRaises(ValueError):
+            simulate(bars, line, "two_sided", 2, separate=True, recovery_move=.05)
+        with self.assertRaises(ValueError):
+            signal_line(bars, period=0)
+
+
 class ResearchTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.bars = [b for b in load_bars() if b.day <= date(2026,12,17)]
         cls.macd = macd_line(cls.bars)
+
+    def test_signal_return_and_sequential_sizing(self):
+        if self.bars[-1].day != date(2026, 12, 17):
+            self.skipTest("Shortened cache")
+        line = signal_line(self.bars)
+        self.assertAlmostEqual(line[self.bars[-1].day], .000573646878, 12)
+        fixed, _ = simulate(self.bars, line, "two_sided")
+        expected = dict(fixed=12.716027, double2=35.418181, loss2=29.601516,
+                        double4=70.933752, loss4=56.374938)
+        for name, cap, move in SIGNAL_CASES:
+            trades, path = simulate(self.bars, line, "two_sided", cap, recovery_move=move)
+            totals = stats(trades, path)
+            self.assertEqual(len(trades), 27)
+            self.assertAlmostEqual(totals["return_pct"], expected[name], 5)
+            self.assertAlmostEqual(totals["net_btc"], path[-1]["equity"]-1)
+            if move:
+                for prev, current in zip(trades, trades[1:]):
+                    size = min(.25 * cap, .25 + max(0, -prev["pnl"]) / move)
+                    self.assertAlmostEqual(current["notional"], size)
+            control = stats(*simulate(self.bars, line, "two_sided", base=totals["avg_exposure"]))
+            order = order_check(fixed, cap, trials=10, recovery_move=move)
+            self.assertAlmostEqual(totals["net_btc"] - control["net_btc"], order["observed_gain_btc"])
 
     def test_baseline_and_exposure(self):
         if self.bars[-1].day != date(2026,12,17):

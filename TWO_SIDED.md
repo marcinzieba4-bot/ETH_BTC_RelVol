@@ -1,5 +1,7 @@
 # ETH/BTC on both sides of zero
 
+> This earlier study uses the raw MACD line. The [current study](SIGNAL.md) uses the 9-day signal line and shares sizing across both directions.
+
 **The fixed-size strategy gained 6.44% in BTC with a 20.70% drawdown.** Shorts earned 9.86% of starting capital and longs lost 3.43%. Of 41 trades, 3 of 21 longs and 9 of 20 shorts made money. The best trade was a long, and removing its contribution would turn every tested sizing rule negative.
 
 ## One position at a time
@@ -41,6 +43,6 @@ Across 104 weeks, the rule lost **$8,734** at fixed size. Reversing the mapping 
 
 ## Reproduction
 
-Run `python cta.py` for both account paths and the weekly option switch tests, `python two_sided_chart.py` for the plot and `python -m unittest -v` for the checks. The read-only `python cta.py --latest` command prints the signal for both directions.
+Run `python cta.py --legacy` for both account paths and the weekly option switch tests, `python two_sided_chart.py` for the plot and `python -m unittest -v` for the checks. The read-only `python cta.py --latest` command now prints the target based on the 9-day signal line.
 
 [Summary](results/two_sided_summary.csv) · [Trade ledger](results/two_sided_trades.csv) · [Daily equity](results/two_sided_daily.csv) · [Timing and cost checks](results/cta_checks.csv) · [Options](results/cta_switch.csv) · [Weekly ledger](results/cta_switch_weekly.csv)

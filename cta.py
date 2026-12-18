@@ -1,4 +1,4 @@
-"""Daily ETHBTC trend and capped loss progression. Offline, BTC-denominated."""
+"""ETHBTC signal-line trend and shared loss sizing. P&L is in BTC."""
 import argparse
 import csv
 from dataclasses import dataclass
@@ -10,6 +10,7 @@ from statistics import mean
 import cta_options
 from cta_data import DATA, DAY, PERP_START, SPOT, daily as fetch_daily
 from research import OUT, write
+from sizing import SIGNAL_CASES, next_multiplier
 
 BASE = .25  # BTC per entry, starting account 1 BTC
 SPOT_START = date(2019, 1, 1)
@@ -56,6 +57,18 @@ def macd_line(bars, fast=12, slow=26):
     return series
 
 
+def signal_line(bars, period=9):
+    """MACD signal line, EMA(9) of the close-based EMA(12) minus EMA(26)."""
+    if period < 1:
+        raise ValueError("Signal period must be positive")
+    signal = {}
+    value = 0.0  # Both price EMAs start at the first close.
+    for day, raw in macd_line(bars).items():
+        value += 2 / (period + 1) * (raw - value)
+        signal[day] = value
+    return signal
+
+
 def target(rule, value):
     if rule == "short":
         return -int(value < 0)
@@ -73,7 +86,8 @@ def target(rule, value):
 
 
 def simulate(bars, macd, rule="short", cap=1, base=BASE, start=PERP_START,
-             market="perp", cost_bp=7, lag=1, borrow=0.0, weekly=False, separate=False):
+             market="perp", cost_bp=7, lag=1, borrow=0.0, weekly=False, separate=False,
+             recovery_move=None):
     """Price a fixed quantity from one signal change to the next.
 
     At midnight funding belongs to the old position. Exit first, update
@@ -83,6 +97,8 @@ def simulate(bars, macd, rule="short", cap=1, base=BASE, start=PERP_START,
     """
     if market not in ("perp", "spot") or cap < 1 or lag < 1 or base <= 0 or cost_bp < 0:
         raise ValueError("Invalid execution or sizing settings")
+    if separate and recovery_move is not None:
+        raise ValueError("Loss-based sizing uses one shared account")
     sample = [b for b in bars if b.day >= start]
     if not sample or sample[0].day != start:
         raise ValueError("Start day unavailable")
@@ -114,7 +130,7 @@ def simulate(bars, macd, rule="short", cap=1, base=BASE, start=PERP_START,
             pnl = finish(op, "open")
             equity += pnl
             key = trade["direction"] if separate else 0
-            sizes[key] = min(cap, 2 * trade["multiplier"]) if pnl < 0 else 1
+            sizes[key] = next_multiplier(trade["multiplier"], pnl, base, cap, recovery_move)
             trade, qty, carry = None, 0.0, 0.0
         if review and not trade and direction:
             multiple = sizes[direction if separate else 0]
@@ -232,7 +248,7 @@ def two_sided(bars, line):
     return summary
 
 
-def order_check(trades, cap, trials=10000):
+def order_check(trades, cap, trials=10000, recovery_move=None):
     """Shuffle whole trades within direction, holding long/short slots fixed."""
     rng = Random(20261217)
     returns = [(t["days"], t["pnl"]) for t in trades]
@@ -247,7 +263,7 @@ def order_check(trades, cap, trials=10000):
         for d, pnl in order:
             gross_days += d * size
             total += size * pnl
-            size = min(cap, 2 * size) if pnl < 0 else 1
+            size = next_multiplier(size, pnl * size, BASE, cap, recovery_move)
         return total - fixed * gross_days / days
 
     observed = excess(returns)
@@ -294,13 +310,77 @@ def checks(bars, line):
     write("cta_order.csv", order)
 
 
+def signal_study(bars, line):
+    """Single account with strictly sequential long and short trades."""
+    raw = macd_line(bars)
+    daily, summary, ledger = [], [], []
+    for name, cap, move in SIGNAL_CASES:
+        trades, path = simulate(bars, line, "two_sided", cap, recovery_move=move)
+        result = stats(trades, path)
+        if name == "fixed":
+            daily = [dict(day=r["day"], spot_close=r["spot_close"], signal_day=r["day"]-DAY,
+                          macd_line=raw[r["day"]-DAY], signal_line=r["macd"],
+                          direction=target("two_sided", r["macd"])) for r in path]
+        for day, point in zip(daily, path, strict=True):
+            day[name] = point["equity"]
+        # Constant entry size with equal BTC-notional days, known only in hindsight.
+        active = result["active_days"]
+        matched = result["avg_exposure"] * len(path) / active if active else BASE
+        control = stats(*simulate(bars, line, "two_sided", base=matched))
+        summary.append(dict(sizing=name, cap=cap, reference_move=move,
+                            **split_stats(trades), **result,
+                            matched_size=matched, matched_return_pct=control["return_pct"],
+                            matched_dd_pct=control["max_dd_pct"]))
+        previous = None
+        for trade in trades:
+            record = trade.copy()
+            record["signal_line"] = record.pop("macd")
+            ledger.append(dict(sizing=name, previous_net_btc=previous, **record))
+            previous = trade["pnl"]
+    write("signal_summary.csv", summary, digits=10)
+    write("signal_daily.csv", daily, digits=12)
+    write("signal_trades.csv", ledger, digits=12)
+    return summary
+
+
+def signal_checks(bars, line):
+    """Apply the same rules across timing, cost, sizing and historical variants."""
+    cases = [
+        ("perp baseline", {}, bars),
+        ("perp 15 bp", dict(cost_bp=15), bars),
+        ("perp extra 1d lag", dict(lag=2), bars),
+        ("perp Friday to Friday", dict(weekly=True), bars),
+        ("spot through May 2023", dict(market="spot", start=SPOT_START, cost_bp=5, borrow=.05),
+         [b for b in bars if b.day < PERP_START]),
+    ]
+    rows = []
+    for label, kwargs, sample in cases:
+        for name, cap, move in SIGNAL_CASES:
+            trades, path = simulate(sample, line, "two_sided", cap, recovery_move=move, **kwargs)
+            rows.append(dict(scenario=label, start=path[0]["day"], end=path[-1]["day"],
+                             sizing=name, cap=cap, reference_move=move, **stats(trades, path)))
+    for name, cap, default in SIGNAL_CASES:
+        if default is None:
+            continue
+        for move in (.025, .10):
+            trades, path = simulate(bars, line, "two_sided", cap, recovery_move=move)
+            rows.append(dict(scenario="perp reference move", start=path[0]["day"],
+                             end=path[-1]["day"], sizing=name, cap=cap,
+                             reference_move=move, **stats(trades, path)))
+
+    fixed, _ = simulate(bars, line, "two_sided")
+    order = [dict(sizing=name, **order_check(fixed, cap, recovery_move=move))
+             for name, cap, move in SIGNAL_CASES if cap > 1]
+    write("signal_checks.csv", rows, digits=10)
+    write("signal_order.csv", order, digits=10)
+
+
 def signal(bars):
-    value = macd_line(bars)[bars[-1].day]
-    short = "short" if value < 0 else "flat"
-    both = "long" if value > 0 else short
+    value = signal_line(bars)[bars[-1].day]
+    both = {1: "long", 0: "flat", -1: "short"}[target("two_sided", value)]
     return (f"{bars[-1].day} UTC spot close {bars[-1].spot_close:.8f}, "
-            f"MACD {value:+.10f}. {bars[-1].day + DAY} UTC targets "
-            f"short-only {short}, two-sided {both}.")
+            f"MACD signal line (12,26,9) {value:+.10f}. "
+            f"{bars[-1].day + DAY} UTC target {both} ETH/BTC.")
 
 
 def latest():
@@ -317,7 +397,7 @@ def latest():
     return signal(bars)
 
 
-def run():
+def run_legacy():
     OUT.mkdir(exist_ok=True)
     bars = load_bars()
     line = macd_line(bars)
@@ -328,13 +408,28 @@ def run():
     print((OUT/"cta_summary.csv").read_text())
     print("Two-sided daily performance by sizing rule")
     print((OUT/"two_sided_summary.csv").read_text())
+
+
+def run():
+    OUT.mkdir(exist_ok=True)
+    bars = load_bars()
+    line = signal_line(bars)
+    signal_study(bars, line)
+    signal_checks(bars, line)
+    cta_options.run_signal(line)
+    print((OUT/"signal_summary.csv").read_text())
     print(signal(bars))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--latest", action="store_true", help="Show the last complete UTC signal only")
-    if parser.parse_args().latest:
+    actions = parser.add_mutually_exclusive_group()
+    actions.add_argument("--latest", action="store_true", help="Show the last complete UTC signal only")
+    actions.add_argument("--legacy", action="store_true", help="Recreate earlier raw MACD studies")
+    args = parser.parse_args()
+    if args.latest:
         print(latest())
+    elif args.legacy:
+        run_legacy()
     else:
         run()

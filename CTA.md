@@ -1,5 +1,7 @@
 # Trading ETH/BTC on daily MACD
 
+> This earlier study uses the raw MACD line. The [current study](SIGNAL.md) uses the 9-day signal line and shares sizing across both directions.
+
 **The short-only rule with a 2× cap merits a paper test.** It made 25.85% in BTC with a 16.90% peak-to-trough drawdown. It had just 20 trades and two of them generated more than the total profit. The fixed-size signal underperformed a continuous short, and the 4× progression increased risk considerably.
 
 For the long and short contributions, [see the two-sided results](TWO_SIDED.md). The two-sided figures below use one shared loss counter.
@@ -72,6 +74,6 @@ Options use the prior Thursday close and the original Friday 09:00 UTC entry. A 
 - Price P&L is signed ETH quantity times the change in ETHBTC. Charge 7 bp on actual entry and exit value, including assumed fees and slippage. Close any remaining position at the last available close. Daily drawdowns omit intraday moves. The model allows fractional ETH and omits liquidation, margin constraints, changing fee tiers, market impact and collateral yield. Next-open fills are a modeling assumption. Caps limit initial trade size, not maximum loss.
 - [Summary](results/cta_summary.csv) · [Trades](results/cta_trades.csv) · [Daily equity](results/cta_daily.csv) · [Robustness](results/cta_checks.csv) · [Order test](results/cta_order.csv) · [Options summary](results/cta_options.csv) · [Options ledger](results/cta_options_weekly.csv). In the daily file, MACD belongs to the preceding close and spot price to the current close. The ledger reports BTC for the perpetual and USD for options.
 
-From the repository root, `python cta.py` reproduces the tables offline. Run `python cta_chart.py` with the optional plotting dependencies for the figure and `python -m unittest -v` for the checks.
+From the repository root, `python cta.py --legacy` reproduces the tables offline. Run `python cta_chart.py` with the optional plotting dependencies for the figure and `python -m unittest -v` for the checks.
 
-`python cta.py --latest` reads the most recent completed UTC signal, fetching missing spot bars in memory. It submits no orders. To rebuild the cache, use `python cta_data.py` or specify `--through YYYY-MM-DD` for a later completed day. The weekly options sample remains fixed until refreshed separately.
+`python cta.py --latest` now reads the most recent completed UTC MACD signal line, fetching missing spot bars in memory. It submits no orders. To rebuild the cache, use `python cta_data.py` or specify `--through YYYY-MM-DD` for a later completed day. The weekly options sample remains fixed until refreshed separately.
