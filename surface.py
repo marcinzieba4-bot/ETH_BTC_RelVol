@@ -1,4 +1,4 @@
-"""Reconstruct a weekly forward and mark volatility at each observed strike."""
+"""Reconstruct a forward and mark volatility at each observed strike."""
 import argparse
 import csv
 from collections import defaultdict
@@ -37,7 +37,7 @@ def invert(fn, lo, hi, target):
     return (lo + hi) / 2
 
 
-def reconstruct(rows):
+def reconstruct(rows, *, years=TERM, band=.03):
     asof = int(datetime.fromisoformat(rows[0]["date"] + "T09:00:00").replace(
         tzinfo=UTC).timestamp() * 1000)
     latest = max(rows, key=lambda x: int(x["timestamp"]))
@@ -49,12 +49,12 @@ def reconstruct(rows):
         age = (asof - int(row["timestamp"])) / 1000
         if not (0 < age <= 3600 and s > 0 and k > 0 and iv > 0):
             raise ValueError(f"Bad observation: {row}")
-        term = TERM + age / (86400 * 365)
+        term = years + age / (86400 * 365)
         # Recover the forward associated with the *trade* IV first, then
         # invert the exchange mark at that forward for a mark IV.
         sign = 1 if kind == "C" else -1
         f = invert(lambda x: sign * premium(x, k, iv, term, kind),
-                   s * .97, s * 1.03, sign * float(row["price"]))
+                   s * (1-band), s * (1+band), sign * float(row["price"]))
         if f is None:
             continue
         v = invert(lambda x: premium(f, k, x, term, kind), .01, 5, float(row["mark"]))

@@ -1,4 +1,8 @@
-# ETH / BTC trend and weekly relative volatility
+# ETH / BTC trend and relative volatility
+
+## Monthly options on the slow four-hour signal
+
+**[Two ways to express the ETH/BTC signal with monthly options](MONTHLY.md)** · Over 24 monthly expiries, selling a put on the expected winner and a call on the other asset lost $4,316. Buying the winner’s call and selling the other call lost $4,146. Both finished 581 days below their April 2025 equity high. Adding 10% wings to the call pair earned $2,236, but lost $4,809 in an earlier bid/ask sample. [Chart](results/monthly.png) · [Monthly comparison](results/monthly_comparison.csv) · [Full results](results/monthly_summary.csv)
 
 ## Exit when the previous equity high is restored
 

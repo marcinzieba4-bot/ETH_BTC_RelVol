@@ -2,3 +2,4 @@ __pycache__/
 .venv/
 prints.csv
 *.pyc
+monthly_bbo.csv
