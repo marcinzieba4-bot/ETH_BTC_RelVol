@@ -54,28 +54,34 @@ def prices(symbol, stamp, cache):
                   if stamp <= t < stamp+3600000 and v > 0 and c > 0)
 
 
-def sample(job):
+def observation(job, kind, strike, rank):
     entry, expiry, asset, index, settle, cache = job
+    stamp = int(datetime(entry.year, entry.month, entry.day, 8, tzinfo=UTC).timestamp()*1000)
+    symbol = f"{asset}-{expiry_tag(expiry)}-{strike}-{kind}"
+    series = prices(symbol, stamp, cache)
+    if series:
+        t, _, c, _, _ = series[-1]
+        return dict(entry=entry, expiry=expiry, asset=asset, kind=kind, symbol=symbol,
+                   strike=strike, index=index, settle=settle, coin=c,
+                   volume=round(sum(x[1] for x in series), 8),
+                   last_minute=datetime.fromtimestamp(t/1000, UTC).strftime("%H:%M"),
+                   age_upper_s=(stamp+3600000-t)//1000, minutes_traded=len(series),
+                   high=max(x[3] for x in series), low=min(x[4] for x in series), rank=rank)
+
+
+def sample(job):
+    entry, _, asset, index, _, _ = job
     step = 1000 if asset == "BTC" else 100
     center = round(index/step)
     strikes = sorted([step*k for k in range(center-2, center+3)], key=lambda k: (abs(k-index), k))
-    stamp = int(datetime(entry.year, entry.month, entry.day, 8, tzinfo=UTC).timestamp()*1000)
     fallback = {}
     for rank, strike in enumerate(strikes[:3], start=1):
         if abs(strike/index-1) > .085:
             continue
         rows = []
         for kind in ("C", "P"):
-            symbol = f"{asset}-{expiry_tag(expiry)}-{strike}-{kind}"
-            series = prices(symbol, stamp, cache)
-            if series:
-                t, _, c, _, _ = series[-1]
-                row = dict(entry=entry, expiry=expiry, asset=asset, kind=kind, symbol=symbol,
-                           strike=strike, index=index, settle=settle, coin=c,
-                           volume=round(sum(x[1] for x in series), 8),
-                           last_minute=datetime.fromtimestamp(t/1000, UTC).strftime("%H:%M"),
-                           age_upper_s=(stamp+3600000-t)//1000, minutes_traded=len(series),
-                           high=max(x[3] for x in series), low=min(x[4] for x in series), rank=rank)
+            row = observation(job, kind, strike, rank)
+            if row:
                 rows.append(row)
                 fallback.setdefault(kind, row)
         if len(rows) == 2:

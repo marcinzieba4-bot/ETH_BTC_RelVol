@@ -2,6 +2,8 @@
 
 **Neither uncapped trade earned a positive return over the latest 24 monthly expiries.** The long/short calls tracked the relative direction more closely. Both structures sold the same uncovered call, and two sharp ETH rallies erased the gains from the other 22 months. I would keep both in research.
 
+**[Follow-up covering all 90 monthly expiries with 10% wings](WINGS.md)** · [Equity and monthly calendar](results/wings.png)
+
 [Monthly comparison](results/monthly_comparison.csv) · [Full trades](results/monthly_trades.csv) · [Strategy statistics](results/monthly_summary.csv) · [Earlier quote test](results/monthly_quotes_summary.csv)
 
 | ETH/BTC signal at the roll | Sell both options | Long/short calls |

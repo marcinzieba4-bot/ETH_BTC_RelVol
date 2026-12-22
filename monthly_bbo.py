@@ -48,8 +48,8 @@ def snapshot(day, sample, cutoff, cache=None):
     raise ValueError(f"Truncated sample for {day} {feed}")
 
 
-def observations(day, cache=None):
-    cutoff = int(day.timestamp() * 1e6) + 30_000_000
+def observations(day, cache=None, *, seconds=30):
+    cutoff = int(day.timestamp() * 1e6) + seconds * 1_000_000
     expiry = day.replace(day=last_friday(day.year, day.month).day, hour=8)
     expiry_us = int(expiry.timestamp() * 1e6)
     book = snapshot(day, ("options_chain", "OPTIONS", 524288), cutoff, cache)

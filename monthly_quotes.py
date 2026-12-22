@@ -17,10 +17,14 @@ PRICES = Path("data/monthly_delivery.csv")
 def books(source, deliveries=PRICES):
     with deliveries.open() as stream:
         prices = {date.fromisoformat(r["expiry"]): r for r in csv.DictReader(stream)}
-    groups = defaultdict(lambda: defaultdict(list))
     with source.open() as stream:
-        for r in csv.DictReader(stream):
-            groups[date.fromisoformat(r["entry"])][r["asset"]].append(r)
+        yield from paired(csv.DictReader(stream), prices)
+
+
+def paired(rows, prices):
+    groups = defaultdict(lambda: defaultdict(list))
+    for r in rows:
+        groups[date.fromisoformat(str(r["entry"]))][r["asset"]].append(r)
     for day, assets in sorted(groups.items()):
         expiry = monthly_data.last_friday(day.year, day.month)
         if day.day != 1 or set(assets) != set(ASSETS):
@@ -31,11 +35,11 @@ def books(source, deliveries=PRICES):
             forward = median(float(r["forward"]) for r in options)
             index = float(options[0]["index"])
             for r in options:
-                if (r["expiry"] != expiry.isoformat() or float(r["index"]) != index
+                if (str(r["expiry"]) != expiry.isoformat() or float(r["index"]) != index
                         or min(float(r["age_s"]), float(r["index_age_s"])) < 0):
                     raise ValueError("Invalid snapshot")
                 quotes[float(r["strike"]), r["kind"]] = {
-                    k: float(r[k]) if r[k] else None
+                    k: float(r[k]) if r[k] != "" else None
                     for k in ("bid", "ask", "mark", "bid_size", "ask_size", "age_s")}
             book[asset] = dict(forward=forward, index=index,
                                settle=float(prices[expiry][asset]), quotes=quotes)
