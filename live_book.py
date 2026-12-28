@@ -1,194 +1,213 @@
-"""The published ETH/BTC Trend model book, its live journal and today's signal.
+"""The published ETH/BTC Trend model accounts, their live journal and the current signal.
 
-Rules (daily.py, fixed on 28 Dec 2026): daily MACD line, EMA(12) - EMA(26), on spot
-ETHBTC, long above zero and short below zero, traded at the next 00:00 UTC open, 10 bp per fill
-plus funding. Two accounts of 1 BTC:
+Rules (h4_filter.py, fixed on 28 Dec 2026): four-hour candles of spot ETHBTC, signal line
+of MACD 12/26/9 and EMA300. Long when the line is above zero and the close above the EMA,
+short when both are below, otherwise flat. Traded at the next open, 3 bp per fill plus
+funding. Two accounts of 1 BTC:
 
-  fixed      0.25 BTC per trade, always
-  recovery   0.50 BTC after a loss, until the account closes a day at its previous high
+  martingale   0.25 BTC, doubled after each losing trade up to 1 BTC, back to 0.25 after a profit
+  fixed        0.25 BTC per trade, always
 
-"history" is one continuous backtest from 1 Jan 2019. "live" starts fresh on 29 Dec 2026,
-the first day nobody had seen when the rule was chosen, so it is what a new follower gets.
+"history" runs from 1 Jan 2023. "live" starts fresh on 29 Dec 2026, the first day nobody
+had seen when the rule was chosen, so it is what a new follower gets.
+
+Perpetual prices are published the next morning. Accounts in the journal use only those.
+Until then "now" continues them with spot prices, to know the size of the next trade.
 
 The journal is append-only. nav.csv keeps what was recorded on the day. When later data
 (usually official funding) change a recorded day, revisions.csv says by how much.
 """
 import csv
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
-import cta
-import daily
+import numpy as np
+
+import h4_filter as f
 import live_data
-from cta_data import DAY
 
 LIVE = Path("live")
-LIVE_START = date(2026, 12, 29)
-SPANS = 12, 26
-NAV = ("date", "fixed_btc", "recovery_btc", "fixed_day_pct", "recovery_day_pct", "direction", "recovery_size_x", "eth_btc", "funding", "recorded_at")
-SIGNALS = ("run_at", "day", "eth_btc", "macd_line", "signal", "level_tonight", "level_7d", "action")
+LIVE_START, HISTORY = np.datetime64("2026-12-29", "s"), np.datetime64("2023-01-01", "s")
+SETTING, RULES = (*f.FAST, f.EMA), {"martingale": f.CAP, "fixed": 1}
+STEP, DAY = np.timedelta64(4, "h"), np.timedelta64(1, "D")
+NAV = ("date", "martingale_btc", "fixed_btc", "martingale_day_pct", "fixed_day_pct", "position", "martingale_size_btc", "eth_btc", "funding", "recorded_at")
+SIGNALS = ("run_at", "candle_close", "eth_btc", "signal_line", "ema300", "signal", "long_above", "short_below", "martingale_btc", "action")
 REVISIONS = ("date", "account", "recorded_btc", "recomputed_btc", "noted_at")
 SIDE = {1: "LONG", -1: "SHORT", 0: "FLAT"}
-FAR = 15  # percent. A flip that needs a bigger one-day move is not worth an alert.
+FAR = 5  # percent. A bigger move within one candle is too rare to announce.
+
+
+def words(t, clock=True):
+    d = t.astype("datetime64[s]").item()
+    return f"{d.day} {d:%b %Y}" + (f", {d:%H:%M} UTC" if clock else "")
+
+
+def iso(t):
+    return str(t) + "+00:00"
 
 
 def market(rows, spot):
-    """(days with perpetual prices, the same plus newer closed days at spot prices)."""
-    grouped = {}
-    for r in rows:
-        grouped.setdefault(date.fromisoformat(r["time"][:10]), []).append(r)
-    live = []
-    for d, bars in grouped.items():
-        if [r["time"][11:13] for r in bars] != ["00", "04", "08", "12", "16", "20"]:
-            raise ValueError(f"Incomplete day {d}")
-        charges = [float(r["funding_open"]) for r in bars]
-        live.append(daily.Day(d, float(bars[-1]["spot_close"]), float(bars[0]["perp_open"]), float(bars[-1]["perp_close"]), charges[0], sum(charges[1:]), 0.))
-    book = daily.load(live)
-    signal, d = list(book), book[-1].day + DAY
-    while (last := datetime(d.year, d.month, d.day, 20, tzinfo=UTC)) in spot:
-        close = spot[last][1]
-        signal.append(daily.Day(d, close, spot[last.replace(hour=0)][0], close, 0., 0., 0.))
-        d += DAY
-    return book, signal
+    """(candles with perpetual prices, the same plus newer closed candles at spot prices)."""
+    book = f.load(rows)
+    newer = sorted((np.datetime64(t.replace(tzinfo=None), "s"), *prices) for t, prices in spot.items() if t.replace(tzinfo=None) > book.time[-1].item())
+    if not newer:
+        return book, book
+    time, op, close = (np.array(x) for x in zip(*newer))
+    if (np.diff(np.append(book.time[-1], time)) != STEP).any():
+        raise ValueError(f"Gap in spot candles after {book.time[-1]}")
+    none = np.zeros(len(time))
+    return book, f.Market(*(np.append(a, b) for a, b in zip(book, (time, close, close, none, none, op))))
 
 
-def emas(bars, spans=SPANS):
-    """Final (fast, slow) averages of the same recursion as cta.macd_line."""
-    state = bars[0].spot_close, bars[0].spot_close
-    for b in bars:
-        state = step(state, b.spot_close, spans)
+# ---------------------------------------------------------------- signal
+def averages(closes):
+    """Last value of the fast, slow and signal averages and of the EMA300."""
+    fast, slow = f.ema(closes, f.FAST[0]), f.ema(closes, f.FAST[1])
+    return fast[-1], slow[-1], f.signal_line(closes, *f.FAST)[-1], f.ema(closes, f.EMA)[-1]
+
+
+def step(state, price):
+    fast, slow, line, trend = state
+    fast, slow, trend = (x + 2 / (n + 1) * (price - x) for x, n in ((fast, f.FAST[0]), (slow, f.FAST[1]), (trend, f.EMA)))
+    return fast, slow, line + 2 / (f.FAST[2] + 1) * (fast - slow - line), trend
+
+
+def held(state, price, candles):
+    for _ in range(candles):
+        state = step(state, price)
     return state
 
 
-def step(state, price, spans=SPANS):
-    return tuple(x + 2 / (n + 1) * (price - x) for x, n in zip(state, spans))
+def side_of(state, price):
+    line, above = np.sign(state[2]), np.sign(price - state[3])
+    return int(line) if line == above else 0
 
 
-def macd(state):
-    return state[0] - state[1]
+def levels(state, candles):
+    """(long above, short below) if every close from now is at one price. In between is flat.
+
+    A price held above an average keeps the average below it, so the EMA300 test is today's value.
+    """
+    at0, at1 = held(state, 0., candles)[2], held(state, 1., candles)[2]
+    zero = -at0 / (at1 - at0)
+    return max(zero, state[3]), min(zero, state[3])
 
 
-def held(state, price, bars):
-    for _ in range(bars):
-        state = step(state, price)
-    return macd(state)
+# ---------------------------------------------------------------- accounts
+def after(pnl, cap):
+    """Size of the next trade, in BTC, given all closed trades."""
+    return f.BASE * float(f.multiples(np.append(pnl, 0.), cap)[-1])
 
 
-def flip_level(state, bars):
-    """Price that puts the MACD line at zero if every close from now is there."""
-    at0, at1 = held(state, 0., bars), held(state, 1., bars)
-    return -at0 / (at1 - at0)
-
-
-def days_to_flip(state, price, limit=60):
-    side = cta.target("two_sided", macd(state))
-    for n in range(1, limit + 1):
-        state = step(state, price)
-        if cta.target("two_sided", macd(state)) != side:
-            return n
-    return None
-
-
-def since(equity, start):
-    """Return since the close before start."""
-    before = [v for d, v in equity.items() if d < start]
-    return 100 * (list(equity.values())[-1] / (before[-1] if before else 1.) - 1)
-
-
-def periods(equity, through):
-    year_ago = through.replace(year=through.year - 1, day=min(through.day, 28) if through.month == 2 else through.day)
-    return dict(mtd=since(equity, through.replace(day=1)), qtd=since(equity, through.replace(month=3 * ((through.month - 1) // 3) + 1, day=1)),
-                ytd=since(equity, through.replace(month=1, day=1)), last_12m=since(equity, year_ago + DAY), all=since(equity, daily.START))
-
-
-def account(trades, path):
-    """Where a 1 BTC account stands after its last marked day."""
-    last, t = path[-1], trades[-1]
-    m = daily.metrics(trades, path)
-    out = dict(equity_btc=last["equity"], return_pct=m["return_pct"], max_dd_pct=m["max_dd_pct"], high=m["high"], drawdown_now_pct=m["drawdown_now_pct"], days=len(path),
-               size_x=t["size_x"], notional_btc=t["notional"], eth=abs(t["qty"]), direction=t["side"], opened=t["opened"].isoformat(), entry=t["price"],
-               mark=t["exit"], open_pnl_btc=t["pnl"], restore=None)
-    if last["goal"] is not None:
-        # The daily close that puts the account back at its high. The next open is then traded at normal size.
-        out["restore"] = t["price"] + (last["goal"] - last["balance"] - t["carry"] + t["fees"]) / t["qty"]
+def account(m, result, cap):
+    """Where a 1 BTC account stands at the last candle's close."""
+    t, last = result.trades, float(result.equity[-1])
+    high = max(1., float(result.equity.max()))
+    out = dict(equity_btc=last, return_pct=100 * (last - 1), drawdown_now_pct=100 * (last / high - 1), side=0, size_btc=0., opened=None, entry=None, mark=float(m.close[-1]),
+               open_pnl_btc=0., next_btc=f.BASE, closed=0, losses=0, close_call=False)
+    if not t:
+        return out
+    done = t["pnl"][~t["open"]]
+    out.update(next_btc=after(done, cap), closed=len(done), losses=int(np.argmax(np.append(done[::-1] >= 0, True))))
+    if len(done):
+        k = len(done) - 1
+        out["close_call"] = bool(abs(t["pnl"][k] / t["size"][k]) < .001)
+    if t["open"][-1]:
+        out.update(side=int(t["side"][-1]), size_btc=float(t["size"][-1]), opened=iso(t["opened"][-1]), entry=float(t["entry"][-1]), open_pnl_btc=float(t["pnl"][-1]))
     return out
 
 
-def words(d):
-    return f"{d.day} {d:%b %Y}"
+def ahead(full):
+    """One more candle that opens at the last close, to see what the next open brings."""
+    price = full.close[-1]
+    return f.Market(*(np.append(a, b) for a, b in zip(full, (full.time[-1] + STEP, price, price, 0., 0., price))))
 
 
-def upcoming(bars, line):
-    """The recovery account right after the next open, taking that open at the last close.
-
-    The published accounts end a day earlier. Spot prices fill the gap, so this is an estimate.
-    """
-    last = bars[-1]
-    ahead = daily.Day(last.day + DAY, last.spot_close, last.spot_close, last.spot_close, 0., 0., 0.)
-    if ahead.day < LIVE_START:
-        return None
-    trades, path = daily.simulate([*bars, ahead], line, LIVE_START, cap=daily.CAP)
-    t = trades[-1]
-    return dict(account(trades, path), cut=t["opened"] == ahead.day and t["why_in"] == "high")
+def day_ends(m, values, start):
+    """{day: account} at each UTC midnight."""
+    time = m.time[np.searchsorted(m.time, start):]
+    keep = time.astype("datetime64[h]").astype(int) % 24 == 20
+    return {str(t)[:10]: float(v) for t, v in zip(time[keep], values[keep])}
 
 
-def plan(signal, r):
-    """What the rules say to do, in words. r is the recovery account after the next open."""
-    side, other = signal["name"], SIDE[-signal["side"]]
-    day = date.fromisoformat(signal["day"])
-    if signal["turned"]:
-        text = (f"TRADE: the signal turned {side} at the {words(day)} close. Close the {other} and open {side} ETH/BTC, 0.25 BTC per 1 BTC of capital, "
-                f"at the {words(day + DAY)} 00:00 UTC open. If you are late, trade now.")
-    elif day + DAY < LIVE_START:
-        text = f"{side} ETH/BTC, 0.25 BTC per 1 BTC of capital. The live accounts open it on {words(LIVE_START)} at 00:00 UTC."
+def since(equity, start):
+    """BTC gained since the close before start, per 100 BTC the account began with."""
+    before = [v for d, v in equity.items() if d < start]
+    return 100 * (list(equity.values())[-1] - (before[-1] if before else 1.))
+
+
+def periods(equity):
+    d = date.fromisoformat(list(equity)[-1])
+    year_ago = d.replace(year=d.year - 1, day=min(d.day, 28) if d.month == 2 else d.day) + timedelta(1)
+    return dict(mtd=since(equity, f"{d:%Y-%m}-01"), qtd=since(equity, f"{d.year}-{3 * ((d.month - 1) // 3) + 1:02d}-01"), ytd=since(equity, f"{d.year}-01-01"),
+                last_12m=since(equity, year_ago.isoformat()), all=since(equity, "2000"))
+
+
+# ---------------------------------------------------------------- words
+def sizes(now):
+    a, b = (now[k]["size_btc"] or now[k]["next_btc"] for k in ("martingale", "fixed"))
+    return f"{a:.2f} BTC per 1 BTC of starting capital" + ("" if a == b else f" with the martingale, {b:.2f} BTC at fixed size")
+
+
+def outlook(signal):
+    """What the next close would have to be to change the signal."""
+    price, high, low = signal["eth_btc"], signal["long_above"], signal["short_below"]
+    options = {1: (("flat", "below", high), ("short", "below", low)), -1: (("flat", "above", low), ("long", "above", high)), 0: (("long", "above", high), ("short", "below", low))}[signal["side"]]
+    near = [f"{name} {way} {level:.5f} ({'+' if level > price else '−'}{abs(100 * (level / price - 1)):.1f}%)" for name, way, level in options if abs(level / price - 1) <= FAR / 100]
+    clock = signal["next_close"][11:16]
+    return f" At the next close, {clock} UTC: {', '.join(near)}." if near else f" The next close, {clock} UTC, is unlikely to change it."
+
+
+def plan(signal, now):
+    """What the rules say to do, in words."""
+    side, before, closed = signal["name"], signal["before"], words(np.datetime64(signal["candle_close"][:19]))
+    if now is None:
+        text = (f"The signal is {side}. The live accounts start on {words(LIVE_START)}. "
+                + ("They open nothing while the signal is flat, and the first trade is" if side == "FLAT" else f"They open {side} then, with") + " 0.25 BTC per 1 BTC of starting capital.")
+    elif signal["turned"] or signal["starting"] and side != "FLAT":
+        close = f"Close the {before}" if before != "FLAT" and not signal["starting"] else ""
+        first = f"TRADE: the signal turned {side} at the {closed} close. " if signal["turned"] else f"TRADE: the live accounts start with the signal {side}. "
+        if side == "FLAT":
+            text = first + (f"{close} now and stay flat. " if close else "Stay flat. ") + f"The next trade is {sizes(now)}."
+        else:
+            text = first + (f"{close} and open" if close else "Open") + f" {side} ETH/BTC now, {sizes(now)}."
+    elif side == "FLAT":
+        text = f"Stay flat. The next trade is {sizes(now)}."
     else:
-        text = f"Hold {side} ETH/BTC, 0.25 BTC per 1 BTC of capital."
-    move = 100 * (signal["level_tonight"] / signal["eth_btc"] - 1)
-    if abs(move) <= FAR:
-        text += (f" The next close turns it {other} if ETH/BTC ends the day {'below' if side == 'LONG' else 'above'} {signal['level_tonight']:.5f} "
-                 f"({'+' if move > 0 else '−'}{abs(move):.1f}%).")
-    else:
-        text += " The next daily close cannot realistically turn it."
-    if r and signal["turned"] and day + DAY > LIVE_START:
-        text += f" Recovery account: open {daily.BASE * r['size_x']:.2f} BTC."
-    elif r and r["cut"]:
-        text += " Recovery account: this close restored its high, so go back to 0.25 BTC now."
-    if r and r["size_x"] > 1:
-        text += (f" {'Keep that size' if signal['turned'] else 'Recovery account: 0.50 BTC'} until a daily close {'above' if r['direction'] > 0 else 'below'} "
-                 f"about {r['restore']:.5f} restores its high.")
-    return text
+        text = f"Hold {side} ETH/BTC, {sizes(now)}."
+    if now and now["martingale"]["close_call"] and (signal["turned"] or side == "FLAT"):
+        text += " The last trade ended close to break-even, so go by your own fills: double if it lost, start again at 0.25 BTC if it won."
+    return text + outlook(signal)
 
 
-def build(rows, spot, now=None):
-    now = now or datetime.now(UTC)
-    book, bars = market(rows, spot)
-    line = cta.macd_line(bars)
-    last, state = bars[-1], emas(bars)
-    if abs(macd(state) - line[last.day]) > 1e-15:
-        raise ArithmeticError("Signal recursion disagrees with the study's MACD line")
-    side = cta.target("two_sided", macd(state))
-    start = last.day
-    for b in reversed(bars):
-        if cta.target("two_sided", line[b.day]) != side:
-            break
-        start = b.day
-    price, through = last.spot_close, book[-1].day
-    signal = dict(side=side, name=SIDE[side], value=macd(state), day=last.day.isoformat(), eth_btc=price, since=(start + DAY).isoformat(), turned=start == last.day,
-                  rising=macd(state) > line[last.day - DAY], level_tonight=flip_level(state, 1), level_7d=flip_level(state, 7),
-                  moves=[dict(move_pct=m, price=price * (1 + m / 100), days=days_to_flip(state, price * (1 + m / 100)))
-                         for m in ((-3, -5, -10, -15) if side > 0 else (3, 5, 10, 15))])
-    history = {rule: daily.simulate(book, line, **options) for rule, options in daily.RULES}
-    live = {rule: daily.simulate(book, line, LIVE_START, **options) for rule, options in daily.RULES} if through >= LIVE_START else None
-    equity = {rule: {p["day"]: p["equity"] for p in path} for rule, (_, path) in history.items()}
-    out = dict(rule="daily MACD line, EMA(12) - EMA(26), above or below zero", through=through.isoformat(), generated_at=now.isoformat(timespec="seconds"), signal=signal,
-               live_start=LIVE_START.isoformat(), live={rule: account(*run) for rule, run in live.items()} if live else None,
-               performance={rule: periods(e, through) for rule, e in equity.items()},
-               stats={rule: daily.metrics(*run) for rule, run in history.items()},
+# ---------------------------------------------------------------- one run
+def build(rows, spot, now=None, seen=None):
+    """seen is the last logged signal from an earlier candle, so a missed run still reports its trade."""
+    stamp = (now or datetime.now(UTC)).isoformat(timespec="seconds")
+    book, full = market(rows, spot)
+    side = f.decide(full, SETTING)
+    state, price, closed = averages(full.signal), float(full.signal[-1]), full.time[-1] + STEP
+    if side_of(state, price) != side[-1]:
+        raise ArithmeticError("Signal recursion disagrees with the study's rule")
+    before = seen or SIDE[int(side[-2])]
+    turns = np.flatnonzero(np.diff(side))
+    high, low = levels(state, 1)
+    signal = dict(side=int(side[-1]), name=SIDE[int(side[-1])], before=before, turned=before != SIDE[int(side[-1])], starting=bool(closed == LIVE_START), candle_close=iso(closed),
+                  next_close=iso(closed + STEP), eth_btc=price, since=iso(full.time[turns[-1] + 1] + STEP), signal_line=float(state[2]), ema300=float(state[3]), long_above=float(high), short_below=float(low),
+                  rising=bool(state[2] > f.signal_line(full.signal[:-1], *f.FAST)[-1]),
+                  if_held=[dict(hours=4 * n, long_above=float(a), short_below=float(b)) for n in (1, 3, 6, 18, 42) for a, b in [levels(state, n)]])
+    history = {rule: f.run(book, side, HISTORY, cap=cap) for rule, cap in RULES.items()}
+    ends = {rule: day_ends(book, r.equity, HISTORY) for rule, r in history.items()}
+    live = {rule: f.run(book, side, LIVE_START, cap=cap) for rule, cap in RULES.items()} if book.time[-1] >= LIVE_START else None
+    longer = ahead(full)
+    current = {rule: account(longer, f.run(longer, side, LIVE_START, cap=cap), cap) for rule, cap in RULES.items()} if longer.time[-1] >= LIVE_START else None
+    out = dict(rule="four-hour MACD 12/26/9 signal line and EMA300, flat when they disagree", through=str(book.time[-1])[:10], generated_at=stamp, signal=signal, live_start=str(LIVE_START)[:10],
+               live={rule: account(book, r, RULES[rule]) for rule, r in live.items()} if live else None, now=current,
+               performance={rule: periods(e) for rule, e in ends.items()}, stats={rule: f.metrics(book, r, HISTORY) for rule, r in history.items()},
                estimated_funding_from=next((r["time"][:10] for r in rows if r["funding_src"] == "est"), None))
-    out["recovery_next"] = upcoming(bars, line)
-    out["action"] = plan(signal, out["recovery_next"])
-    return out, history, live, book
+    out["action"] = plan(signal, current)
+    return out, history, live, book, side
 
 
 # ---------------------------------------------------------------- journal
@@ -208,67 +227,66 @@ def save(name, fields, rows):
         w.writerows(rows)
 
 
-def journal(out, live, marks, funding):
-    """Append new days and this run's signal. Never rewrite a recorded line."""
+def holding(m, side, start):
+    """{day: position held in the day's last candle}."""
+    return day_ends(m, np.append(0, side)[np.searchsorted(m.time, start):len(m.time)], start)
+
+
+def journal(out, live, book, side, funding):
+    """Append new days and this candle's signal. Never rewrite a recorded line."""
     stamp = out["generated_at"]
     nav, revisions = read("nav.csv"), read("revisions.csv")
-    paths = {rule: {p["day"].isoformat(): p for p in path} for rule, (_, path) in live.items()} if live else {}
-    known = {(r["date"], rule): float(r[f"{rule}_btc"]) for r in nav for rule, _ in daily.RULES}
+    ends = {rule: day_ends(book, r.equity, LIVE_START) for rule, r in live.items()} if live else {}
+    known = {(r["date"], rule): float(r[f"{rule}_btc"]) for r in nav for rule in RULES}
     known.update({(r["date"], r["account"]): float(r["recomputed_btc"]) for r in revisions})
     fresh = 0
     for (d, rule), value in known.items():
-        now_value = paths[rule][d]["equity"]
-        if abs(now_value - value) > 1e-6:
-            revisions.append(dict(date=d, account=rule, recorded_btc=f"{value:.8f}", recomputed_btc=f"{now_value:.8f}", noted_at=stamp))
+        if abs(ends[rule][d] - value) > 1e-6:
+            revisions.append(dict(date=d, account=rule, recorded_btc=f"{value:.8f}", recomputed_btc=f"{ends[rule][d]:.8f}", noted_at=stamp))
             fresh += 1
-    before = {rule: 1. for rule in paths}
-    for d in paths.get("fixed", ()):
-        now_at = {rule: paths[rule][d] for rule in paths}
-        if (d, "fixed") not in known:
-            nav.append(dict(date=d, **{f"{rule}_btc": f"{p['equity']:.8f}" for rule, p in now_at.items()},
-                            **{f"{rule}_day_pct": f"{100 * (p['equity'] / before[rule] - 1):.4f}" for rule, p in now_at.items()},
-                            direction=SIDE[now_at["fixed"]["side"]], recovery_size_x=now_at["recovery"]["size_x"], eth_btc=marks[d],
-                            funding=funding.get(d, "official"), recorded_at=stamp))
-        before = {rule: p["equity"] for rule, p in now_at.items()}
+    if live:
+        position, marks = holding(book, side, LIVE_START), day_ends(book, book.close[np.searchsorted(book.time, LIVE_START):], LIVE_START)
+        t, before = live["martingale"].trades, dict.fromkeys(RULES, 1.)
+        for d in ends["fixed"]:
+            if (d, "fixed") not in known:
+                k = np.searchsorted(t["opened"], np.datetime64(d, "s") + DAY - STEP, "right") - 1 if t else -1
+                nav.append(dict(date=d, **{f"{rule}_btc": f"{ends[rule][d]:.8f}" for rule in RULES}, **{f"{rule}_day_pct": f"{100 * (ends[rule][d] - before[rule]):.4f}" for rule in RULES},
+                                position=SIDE[int(position[d])], martingale_size_btc=float(t["size"][k]) if position[d] else 0., eth_btc=marks[d], funding=funding.get(d, "official"), recorded_at=stamp))
+            before = {rule: ends[rule][d] for rule in RULES}
     save("nav.csv", NAV, nav)
     save("revisions.csv", REVISIONS, revisions)
     signals, s = read("signals.csv"), out["signal"]
-    if not signals or signals[-1]["day"] != s["day"]:
-        signals.append(dict(run_at=stamp, day=s["day"], eth_btc=s["eth_btc"], macd_line=f"{s['value']:.9f}", signal=s["name"],
-                            level_tonight=f"{s['level_tonight']:.6f}", level_7d=f"{s['level_7d']:.6f}", action=out["action"]))
+    if not signals or signals[-1]["candle_close"] != s["candle_close"]:
+        now = out["now"]["martingale"] if out["now"] else dict(size_btc=0., next_btc=f.BASE)
+        signals.append(dict(run_at=stamp, candle_close=s["candle_close"], eth_btc=s["eth_btc"], signal_line=f"{s['signal_line']:.9f}", ema300=f"{s['ema300']:.6f}", signal=s["name"],
+                            long_above=f"{s['long_above']:.6f}", short_below=f"{s['short_below']:.6f}", martingale_btc=now["size_btc"] or now["next_btc"], action=out["action"]))
     save("signals.csv", SIGNALS, signals)
     out["revisions_this_run"] = fresh
 
 
-WHY = {"open": "open", "signal": "signal turned", "high": "previous high restored"}
-
-
-def ledger(name, trades):
-    return [dict(account=name, opened=t["opened"].isoformat(), side=SIDE[t["side"]], why_in="signal" if t["why_in"] == "signal" else "back to normal size",
-                 size_x=t["size_x"], notional_btc=t["notional"], eth=f"{abs(t['qty']):.4f}", entry=t["price"], closed=t["closed"].isoformat() if t["closed"] else "",
-                 exit=t["exit"] if t["closed"] else "", why_out=WHY[t["why_out"]], price_pnl_btc=f"{t['gross']:.8f}", funding_btc=f"{t['carry']:.8f}",
-                 fees_btc=f"{t['fees']:.8f}", net_btc=f"{t['pnl']:.8f}") for t in trades]
+def ledger(name, result):
+    t = result.trades
+    return [dict(account=name, opened=iso(t["opened"][i]), side=SIDE[int(t["side"][i])], size_btc=float(t["size"][i]), eth=f"{t['size'][i] / t['entry'][i]:.4f}", entry=float(t["entry"][i]),
+                 closed="" if t["open"][i] else iso(t["closed"][i]), exit="" if t["open"][i] else float(t["exit"][i]), price_pnl_btc=f"{t['pnl'][i] - t['carry'][i] + t['fees'][i]:.8f}",
+                 funding_btc=f"{t['carry'][i]:.8f}", fees_btc=f"{t['fees'][i]:.8f}", net_btc=f"{t['pnl'][i]:.8f}") for i in range(len(t["pnl"]))] if t else []
 
 
 def main(now=None):
     rows, spot, notes = live_data.update(now)
-    out, history, live, book = build(rows, spot, now)
-    funding = {}
-    for r in rows:
-        if r["funding_src"] == "est":
-            funding[r["time"][:10]] = "est"
-    journal(out, live, {d.day.isoformat(): d.close for d in book[-400:]}, funding)
+    out = build(rows, spot, now)[0]
+    seen = [r["signal"] for r in read("signals.csv") if r["candle_close"] < out["signal"]["candle_close"]]
+    out, history, live, book, side = build(rows, spot, now, seen[-1] if seen else None)
+    journal(out, live, book, side, {r["time"][:10]: "est" for r in rows if r["funding_src"] == "est"})
     out["notes"] = notes
     (LIVE / "state.json").write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
-    trades = [r for rule, (t, _) in history.items() for r in ledger(rule, t)] + [r for rule, (t, _) in (live or {}).items() for r in ledger(f"live {rule}", t)]
+    trades = [r for rule, x in history.items() for r in ledger(rule, x)] + [r for rule, x in (live or {}).items() for r in ledger(f"live {rule}", x)]
     save("trades.csv", list(trades[0]), trades)
-    prices = {d.day: d.close for d in book}
-    save("equity.csv", ("date", "fixed_btc", "recovery_btc", "eth_btc", "side"),
-         [dict(date=a["day"].isoformat(), fixed_btc=f"{a['equity']:.6f}", recovery_btc=f"{b['equity']:.6f}", eth_btc=prices[a["day"]], side=a["side"])
-          for a, b in zip(history["fixed"][1], history["recovery"][1])])
+    ends = {rule: day_ends(book, r.equity, HISTORY) for rule, r in history.items()}
+    price, position = day_ends(book, book.close[np.searchsorted(book.time, HISTORY):], HISTORY), holding(book, side, HISTORY)
+    save("equity.csv", ("date", "martingale_btc", "fixed_btc", "eth_btc", "side"),
+         [dict(date=d, martingale_btc=f"{ends['martingale'][d]:.6f}", fixed_btc=f"{ends['fixed'][d]:.6f}", eth_btc=price[d], side=int(position[d])) for d in ends["fixed"]])
     return out
 
 
 if __name__ == "__main__":
-    b = main()
-    print(json.dumps(b, indent=1, ensure_ascii=False))
+    print(json.dumps(main(), indent=1, ensure_ascii=False))

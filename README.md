@@ -2,19 +2,15 @@
 
 ## Published strategy: ETH/BTC Trend
 
-**[Strategy page](https://zembihf.xyz/Strategies/ETHBTCTrend/)** · **[What is on now](https://zembihf.xyz/Strategies/ETHBTCTrend/status/)** · **[Study](DAILY.md)** · Long ETH/BTC while the daily MACD line, EMA(12) − EMA(26), is above zero, short while it is below, always 0.25 BTC per 1 BTC of capital. In BTC it made 23.3% from 2019 to 2022, with a gain in each year, and 1.4% from 2023 to 17 December 2026, with a 28.5% largest drawdown. Its use is as an uncorrelated part of a portfolio. Doubling once after a loss is tracked as an option. It shortens recovery a little and deepens the worst drawdown a lot. Two fresh model accounts start on 29 December 2026, the first day nobody had seen when the rule was chosen. The slow four-hour version shown earlier was withdrawn because it lost money at fixed size before 2023. Its journal is in [live/h4](live/h4).
+**[Strategy page](https://zembihf.xyz/Strategies/ETHBTCTrend/)** · **[What is on now](https://zembihf.xyz/Strategies/ETHBTCTrend/status/)** · **[Study and audit](H4_FILTER.md)** · On four-hour candles, long ETH/BTC when the signal line of MACD 12/26/9 is above zero and the close above EMA300, short when both are below, otherwise flat. The size starts at 0.25 BTC per 1 BTC of capital, doubles after each losing trade up to 1 BTC, and resets after a profit. In BTC it made 86.6% from 2023 to 27 December 2026 with an 11.9% drawdown, and 16.3% at fixed size. From 2019 to 2022 fixed size made 44.2%, and the martingale had a 35.8% drawdown. An audit with separate data found no mistake, but candles that start at other times typically made 69%. Two fresh model accounts start on 29 December 2026, the first day nobody had seen when the rule was chosen. Earlier versions were withdrawn before any live account began: a slow four-hour one ([journal](live/h4)) and the [daily MACD line](DAILY.md).
 
-A daily job just after the 00:00 UTC close runs one command, then commits `live/`:
+A job a few minutes after each four-hour close (00:00, 04:00 ... 20:00 UTC) runs one command, then commits `live/`:
 
 ```bash
 python live_refresh.py
 ```
 
-It downloads new Binance days, updates both accounts and the [journal](live/nav.csv), logs the [signal](live/signals.csv), rebuilds both pages and patches the Strategy Desk, the strategies page and the desk feed on the site. The signal is current to the last daily close. The accounts are marked a day later, because Binance publishes perpetual prices the next morning. Recorded days are never rewritten. Funding is estimated from the premium index until Binance publishes the month, and any change to a recorded day goes to [revisions.csv](live/revisions.csv). `python live_refresh.py --local` skips the site, and `python live_deploy.py --dry-run` writes the patched site files to `live/patched/`. Uploading needs `boto3`, `AWS_Key` and `AWS_Pass`.
-
-## Four-hour MACD with an EMA300 filter
-
-**[Study](H4_FILTER.md)** · Long or short on the four-hour MACD signal line (12/26/9) only when the close is on the same side of EMA300, otherwise flat. With a martingale from 25% up to 100% it made 86.6% in BTC from 2023 to 27 December 2026 with an 11.9% drawdown, against 78.3% and 34.8% for the slow version. At fixed size it made 16.3% since 2023 and 44.2% from 2019 to 2022. Not published on the site.
+It needs `numpy`. It downloads new Binance prices, updates both accounts and the [journal](live/nav.csv), logs the [signal](live/signals.csv), rebuilds both pages and patches the Strategy Desk, the strategies page and the desk feed on the site. The signal and the size of the next trade are current to the last candle. The journal is marked a day later, because Binance publishes perpetual prices the next morning. Recorded days are never rewritten. Funding is estimated from the premium index until Binance publishes the month, and any change to a recorded day goes to [revisions.csv](live/revisions.csv). `python live_refresh.py --local` skips the site, and `python live_deploy.py --dry-run` writes the patched site files to `live/patched/`. Uploading needs `boto3`, `AWS_Key` and `AWS_Pass`.
 
 ## Monthly call spreads over the full history
 

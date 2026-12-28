@@ -1,5 +1,4 @@
-"""Draw results/daily.png from live/equity.csv: both accounts since 2019 and their drawdowns."""
-import csv
+"""Draw results/daily.png: both daily accounts since 2019 and their drawdowns."""
 from datetime import date
 
 import matplotlib
@@ -7,9 +6,13 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-with open("live/equity.csv") as stream:
-    rows = [r for r in csv.DictReader(stream) if r["date"] <= "2026-12-17"]
-days = [date.fromisoformat(r["date"]) for r in rows]
+import cta
+import daily
+
+bars = daily.load()
+paths = {rule: daily.simulate(bars, cta.macd_line(bars), **options)[1] for rule, options in daily.RULES}
+days = [p["day"] for p in paths["fixed"]]
+rows = [dict(fixed_btc=a["equity"], recovery_btc=b["equity"]) for a, b in zip(paths["fixed"], paths["recovery"])]
 fig, (top, low) = plt.subplots(2, 1, figsize=(11, 7), sharex=True, height_ratios=(2, 1), layout="constrained")
 for key, name, color, width in (("recovery_btc", "Recovery sizing, up to 2×", "#8a94a0", 1.3), ("fixed_btc", "Fixed size", "#257de0", 1.8)):
     values, high, fall = [float(r[key]) for r in rows], 1., []

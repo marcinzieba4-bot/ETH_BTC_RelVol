@@ -1,0 +1,28 @@
+fact,value
+four-hour candles compared,19682
+largest difference in the signal price,0.0000
+largest difference in a perpetual funding payment,0.0000
+"taker price against the study, first 1 min, bp",0.1423
+"taker volume on our side, first 1 min, median BTC",0.1306
+"taker price against the study, first 5 min, bp",0.1697
+"taker volume on our side, first 5 min, median BTC",0.8357
+"taker price against the study, first 15 min, bp",1.2171
+"taker volume on our side, first 15 min, median BTC",2.8109
+"BTC resting within 0.2%, median",4.7835
+"BTC resting within 0.2%, worst tenth",2.4687
+"BTC resting within 1%, median",114.2453
+"BTC resting within 1%, worst tenth",65.0956
+"random prices since 2023, fixed: average return, %",-1.4335
+"random prices since 2023, fixed: chance of the real return, %",8.8000
+"random prices since 2023, martingale: average return, %",-3.3897
+"random prices since 2023, martingale: chance of the real return, %",2.4250
+"random prices since 2019, fixed: average return, %",-1.7544
+"random prices since 2019, fixed: chance of the real return, %",0.5250
+"random prices since 2019, martingale: average return, %",-3.7430
+"random prices since 2019, martingale: chance of the real return, %",0.1500
+"since 2023 without the best 1, fixed, %",8.2864
+"since 2023 without the best 3, fixed, %",-0.0737
+"since 2023 without the best 5, fixed, %",-7.0524
+"since 2023 without the best 1, martingale, %",54.4326
+"since 2023 without the best 3, martingale, %",26.7381
+"since 2023 without the best 5, martingale, %",7.8567

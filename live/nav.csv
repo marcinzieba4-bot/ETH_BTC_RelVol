@@ -1,1 +1,1 @@
-date,fixed_btc,recovery_btc,fixed_day_pct,recovery_day_pct,direction,recovery_size_x,eth_btc,funding,recorded_at
+date,martingale_btc,fixed_btc,martingale_day_pct,fixed_day_pct,position,martingale_size_btc,eth_btc,funding,recorded_at

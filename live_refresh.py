@@ -1,4 +1,4 @@
-"""Daily job: new prices, model book, journal, pages, site. The last line is the status.
+"""Four-hour job: new prices, model book, journal, pages, site. The last line is the status.
 
   python live_refresh.py            # everything
   python live_refresh.py --local    # no journal restore and no upload
@@ -31,14 +31,13 @@ def main(local=False):
     s, live = book["signal"], book["live"]
     for note in book["notes"]:
         print("note:", note)
-    changed = f"SIGNAL CHANGED to {s['name']} - " if s["turned"] and (not before or before[-1]["day"] != s["day"]) else ""
-    if book["recovery_next"] and book["recovery_next"]["cut"] and not s["turned"]:
-        changed = "RECOVERY ACCOUNT BACK TO NORMAL SIZE - "
+    fresh = not before or before[-1]["candle_close"] != s["candle_close"]
+    changed = f"SIGNAL CHANGED to {s['name']} - " if s["turned"] and fresh else "LIVE ACCOUNTS START - " if s["starting"] and fresh else ""
     print(f"action: {book['action']}")
     print(f"revisions this run: {book['revisions_this_run']}")
-    forward = " ".join(f"{k} {v['return_pct']:+.2f}% ({v['size_x']}x)" for k, v in live.items()) if live else "starts 29 Dec 2026"
-    print(f"ETHBTC TREND OK - {changed}signal {s['name']} at the {s['day']} close, accounts through {book['through']}, live {forward}, "
-          f"fixed-size backtest YTD {book['performance']['fixed']['ytd']:+.2f}% (BTC)")
+    forward = " ".join(f"{k} {v['return_pct']:+.2f}%" for k, v in live.items()) if live else "starts 29 Dec 2026"
+    print(f"ETHBTC TREND OK - {changed}signal {s['name']} at the {s['candle_close'][:16].replace('T', ' ')} UTC close, accounts through {book['through']}, live {forward}, "
+          f"backtest YTD martingale {book['performance']['martingale']['ytd']:+.2f}% fixed {book['performance']['fixed']['ytd']:+.2f}% (BTC)")
     return 0
 
 

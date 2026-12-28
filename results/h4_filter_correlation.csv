@@ -1,0 +1,12 @@
+strategy,months,fixed,martingale
+CandleCTA,92,0.1599,0.2654
+DefensiveBook,96,0.0355,-0.0518
+IV Skew Reversal,96,-0.0912,-0.0533
+Looped Basis,40,0.0005,0.0388
+QQQ Recovery,96,0.0563,0.0480
+Skew Momentum,61,0.2413,0.3590
+WeekendETH,69,0.1441,0.0738
+LiquidityBulls,96,0.1113,0.0521
+RetailPulse,59,0.0302,0.0916
+CycleCarry,96,0.0213,-0.0194
+ShortageSeeker,96,0.0521,0.0992

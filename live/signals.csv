@@ -1,2 +1,2 @@
-run_at,day,eth_btc,macd_line,signal,level_tonight,level_7d,action
-2026-12-28T14:21:23+00:00,2026-12-27,0.03204,0.000694170,LONG,0.023912,0.030486,"LONG ETH/BTC, 0.25 BTC per 1 BTC of capital. The live accounts open it on 29 Dec 2026 at 00:00 UTC. The next daily close cannot realistically turn it."
+run_at,candle_close,eth_btc,signal_line,ema300,signal,long_above,short_below,martingale_btc,action
+2026-12-28T15:27:16+00:00,2026-12-28T12:00:00+00:00,0.03176,-0.000072348,0.030604,FLAT,0.036287,0.030604,0.25,"The signal is FLAT. The live accounts start on 29 Dec 2026, 00:00 UTC. They open nothing while the signal is flat, and the first trade is 0.25 BTC per 1 BTC of starting capital. At the next close, 16:00 UTC: short below 0.03060 (−3.6%)."

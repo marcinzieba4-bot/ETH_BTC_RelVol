@@ -2,18 +2,20 @@ import csv
 import json
 import tempfile
 import unittest
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-import daily
+import numpy as np
+
+import h4_filter as f
 import live_book
 import live_data
 import live_deploy as deploy
 import live_site
 
 CARD = dict(ytd=-1.2, year="2026", signal="Long ETH/BTC 1×", as_of="2026-12-27", marked="2026-12-27", note="In BTC · ",
-            before=7.3, after=2.1, max_dd=-28.9, correlation=.01, count=11)
+            martingale=86.6, fixed=16.3, before=44.2, typical=69.2, max_dd=-35.8, correlation=.08, count=11)
 
 
 def home(cards=(deploy.AFTER, "defensivebook")):
@@ -41,113 +43,104 @@ class Data(unittest.TestCase):
 
 
 class Book(unittest.TestCase):
-    def test_flip_level_puts_the_signal_at_zero(self):
-        state = (0.032, 0.031)
-        level = live_book.flip_level(state, 7)
-        self.assertAlmostEqual(live_book.held(state, level, 7), 0, places=12)
-        self.assertLess(live_book.held(state, level * 0.99, 7), 0)
+    def test_levels_separate_long_flat_and_short(self):
+        for line in (-2e-4, 2e-4):
+            state = (.0321, .0322, line, .0310)
+            for candles in (1, 6):
+                high, low = live_book.levels(state, candles)
+                for price, expected in ((high * 1.001, 1), ((high + low) / 2, 0), (low * .999, -1)):
+                    self.assertEqual(live_book.side_of(live_book.held(state, price, candles), price), expected)
 
-    def test_four_hour_bars_become_one_day(self):
-        base = [daily.Day(date(2026, 12, 17), .03, .03, .03, 0., 0., 0.)]
-        rows = [dict(time=f"2026-12-18T{h:02d}:00:00+00:00", spot_close=.030 + h / 1e4, perp_open=.031 + h / 1e4, perp_close=.032 + h / 1e4, funding_open=h / 8 + 1) for h in range(0, 24, 4)]
-        spot = {datetime(2026, 12, 19, tzinfo=UTC): (.0321, .03), datetime(2026, 12, 19, 20, tzinfo=UTC): (.03, .0333), datetime(2026, 12, 20, 16, tzinfo=UTC): (.03, .04)}
-        with mock.patch.object(daily, "load", lambda live=(): base + list(live)):
-            book, signal = live_book.market(rows, spot)
-            self.assertEqual(book[-1], daily.Day(date(2026, 12, 18), .032, .031, .034, 1., sum(h / 8 + 1 for h in range(4, 24, 4)), 0.))
-            self.assertEqual([(d.day.day, d.open, d.close) for d in signal[-1:]], [(19, .0321, .0333)])  # the unfinished 20th is ignored
-            with self.assertRaises(ValueError):
-                live_book.market(rows[:-1], spot)
+    def test_size_of_the_next_trade(self):
+        for pnl, size in (([], .25), ([-1], .5), ([-1, -1], 1), ([-1] * 5, 1), ([-1, -1, 1], .25)):
+            self.assertEqual(live_book.after(np.array(pnl), 4), size)
+            self.assertEqual(live_book.after(np.array(pnl), 1), .25)
 
-    def test_a_close_at_the_restore_level_is_the_previous_high(self):
-        days = [daily.Day(date(2026, 1, 1) + timedelta(n), p, p, p, 0., 0., 0.) for n, p in enumerate((1., 1., .8, .8, .81))]
-        line = {d.day: s for d, s in zip(days, (1, 1, -1, -1, -1))}
-        out = live_book.account(*daily.simulate(days, line, days[1].day, cap=2))
-        self.assertEqual((out["direction"], out["size_x"]), (-1, 2))
-        final = daily.Day(days[-1].day + timedelta(1), 0, .8, out["restore"], 0., 0., 0.)
-        line[final.day] = -1
-        _, path = daily.simulate([*days, final], line, days[1].day, cap=2)
-        self.assertAlmostEqual(path[-1]["equity"], path[-1]["goal"], places=12)
-
-    def test_journal_only_grows(self):
-        days = [date(2026, 12, 29), date(2026, 12, 30)]
-        marks = {d.isoformat(): .0331 for d in days}
-
-        def live(second):
-            return {k: ([], [dict(day=d, equity=v, side=1, size_x=1) for d, v in zip(days, (1.01, second))]) for k in ("fixed", "recovery")}
-
-        def book(day):
-            return dict(generated_at=day, action="Hold", signal=dict(name="LONG", value=1e-4, day=day, eth_btc=.0319, level_tonight=.02, level_7d=.0287))
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(live_book, "LIVE", Path(folder)):
-            live_book.journal(book("a"), None, marks, {})  # before the start there is a signal but no account
-            self.assertEqual((len(live_book.read("nav.csv")), len(live_book.read("signals.csv"))), (0, 1))
-            live_book.journal(book("a"), live(1.02), marks, {})
-            first = (Path(folder) / "nav.csv").read_text()
-            live_book.journal(book("a"), live(1.02), marks, {})
-            self.assertEqual((Path(folder) / "nav.csv").read_text(), first)
-            self.assertEqual(len(live_book.read("signals.csv")), 1)
-            for _ in range(2):  # official funding changes a recorded day: noted once, line kept
-                live_book.journal(book("b"), live(1.021), marks, {})
-            self.assertEqual((Path(folder) / "nav.csv").read_text(), first)
-            self.assertEqual([(r["date"], r["account"], r["recorded_btc"], r["recomputed_btc"]) for r in live_book.read("revisions.csv")],
-                             [("2026-12-30", k, "1.02000000", "1.02100000") for k in ("fixed", "recovery")])
+    def test_gap_in_new_prices_is_refused(self):
+        with self.assertRaises(ValueError):
+            live_book.market([], {datetime(2027, 1, 1, tzinfo=UTC): (.03, .03)})
 
     def test_published_trades_are_the_study_trades(self):
-        with open("results/daily_trades.csv") as f:
-            study = [r for r in csv.DictReader(f) if r["closed"]]
-        with open("live/trades.csv") as f:
-            live = {(r["account"], r["opened"]): r for r in csv.DictReader(f)}
-        self.assertGreater(len(study), 100)
+        with open("results/h4_filter_trades.csv") as stream:
+            study = [r for r in csv.DictReader(stream) if r["open"] == "False"]
+        with open("live/trades.csv") as stream:
+            live = {(r["account"], r["opened"][:19]): r for r in csv.DictReader(stream)}
+        self.assertGreater(len(study), 200)
         for r in study:
-            other = live[r["rule"], r["opened"]]
-            self.assertEqual(r["closed"], other["closed"])
-            self.assertAlmostEqual(float(r["pnl"]), float(other["net_btc"]), places=7)
+            other = live["martingale", r["opened"].replace(" ", "T")]
+            self.assertEqual((r["closed"].replace(" ", "T"), float(r["size"])), (other["closed"][:19], float(other["size_btc"])))
+            self.assertAlmostEqual(float(r["pnl"]), float(other["net_btc"]), places=5)
 
 
 class ComingDays(unittest.TestCase):
-    """The daily job from the day before the start, with invented prices: down until it turns, then up."""
+    """The four-hour job from the day before the start, with invented prices: down, up, sideways, down."""
 
     def test_every_run_builds_and_the_journal_never_changes(self):
+        first = datetime(2026, 12, 28, tzinfo=UTC)
+        base = [r for r in f.sample() if r[0] >= datetime(2025, 7, 1, tzinfo=UTC)]
         rows = [r for r in live_data.read(live_data.BARS) if r["time"] < "2026-12-28"]
         spot = {datetime.fromisoformat(r["time"]): (float(r["spot_open"]), float(r["spot_close"])) for r in rows}
-        closes = [.0318 * .987 ** k for k in range(14)]
-        closes += [closes[-1] * 1.03 ** k for k in range(1, 20)]
-        study, before, seen, turns, expected = live_site.study(), .032, "", [], {}
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(live_book, "LIVE", Path(folder)):
-            for n, close in enumerate(closes):
-                day = datetime(2026, 12, 28, tzinfo=UTC) + timedelta(n)
-                known = list(rows)  # just after midnight the perpetual files end a day earlier
-                for h in range(0, 24, 4):
-                    a, b = (before + (close - before) * x / 24 for x in (h, h + 4))
-                    spot[day + timedelta(hours=h)] = a, b
-                    rows.append(dict(time=(day + timedelta(hours=h)).isoformat(), spot_close=b, perp_open=a, perp_close=b, funding_open=1e-7, funding_src="est"))
-                before = close
-                out, history, live, book = live_book.build(known, spot, day + timedelta(days=1, minutes=6))
-                live_book.journal(out, live, {d.day.isoformat(): d.close for d in book[-60:]}, {})
-                self.assertEqual((out["signal"]["day"], out["through"]), (f"{day:%Y-%m-%d}", f"{day - timedelta(1):%Y-%m-%d}"))
-                self.assertEqual(out["live"] is None, n < 2)
-                # What each run announced for the next open is what the account shows once its prices are in.
-                r, act = out["recovery_next"], out["action"]
-                expected[(day + timedelta(1)).date()] = r and (r["direction"], r["size_x"], r["cut"])
-                if live:
-                    marked, t = live["recovery"][1][-1], live["recovery"][0][-1]
-                    self.assertEqual((marked["side"], marked["size_x"], t["opened"] == marked["day"] and t["why_in"] == "high"), expected[marked["day"]])
-                self.assertEqual("go back to 0.25 BTC now" in act, bool(r) and r["cut"])
-                self.assertEqual("restores its high" in act, bool(r) and r["size_x"] == 2)
+        moves = [-.004] * 40 + [.004] * 50 + [.012, -.012] * 12 + [.02, .02, -.03, -.03] * 8 + [-.004] * 40
+        price, study, seen, announced, flags = .032, live_site.study(), "", {}, []
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(live_book, "LIVE", Path(folder)), mock.patch.object(f, "sample", lambda: base), \
+                mock.patch.object(live_book, "HISTORY", np.datetime64("2025-10-01", "s")):
+            for n, move in enumerate(moves):
+                opened, before = first + n * timedelta(hours=4), price
+                price *= 1 + move
+                spot[opened] = before, price
+                rows.append(dict(time=opened.isoformat(), spot_open=before, spot_close=price, perp_open=before, perp_close=price, funding_open=0 if opened.hour % 8 else 1e-7, funding_src="est"))
+                closed = opened + timedelta(hours=4)
+                if n % 17 == 5:
+                    continue  # a run that never happened
+                published = (closed - timedelta(hours=8)).replace(hour=0)  # yesterday's perpetual prices arrive in the morning
+                known = [r for r in rows if r["time"] < published.isoformat()]
+                now = closed + timedelta(minutes=6)
+                log = [r["signal"] for r in live_book.read("signals.csv")]
+                out, history, live, book, side = live_book.build(known, spot, now, log[-1] if log else None)
+                live_book.journal(out, live, book, side, {})
+                self.assertEqual((out["signal"]["candle_close"], out["through"]), (closed.isoformat(), f"{published - timedelta(1):%Y-%m-%d}"))
+                self.assertEqual(out["now"] is None, closed < datetime(2026, 12, 29, tzinfo=UTC))
+                if out["now"]:
+                    a = out["now"]["martingale"]
+                    announced[closed] = a["side"], a["size_btc"], a["next_btc"]
+                    text = "next trade is" if not a["side"] else "TRADE: " if out["signal"]["turned"] or out["signal"]["starting"] else "Hold "
+                    self.assertIn(text, out["action"])
+                    self.assertIn(f"{a['size_btc'] or a['next_btc']:.2f} BTC per 1 BTC", out["action"])
+                if log and log[-1] != out["signal"]["name"]:
+                    flags.append((log[-1], out["signal"]["name"]))
+                    self.assertTrue(out["action"].startswith("TRADE: ") or not out["now"])
                 nav = (Path(folder) / "nav.csv").read_text()
                 self.assertTrue(nav.startswith(seen))
                 seen = nav
-                if out["signal"]["turned"]:
-                    turns.append(out["signal"]["name"])
-                    self.assertIn(f"TRADE: the signal turned {turns[-1]}", out["action"])
-                    self.assertIn("Recovery account: open 0.50 BTC.", out["action"])
-                    self.assertIn(f"Turned {turns[-1]}", live_site.card(out, study)["signal"])
-                equity = [dict(date=p["day"].isoformat(), fixed_btc=p["equity"]) for p in history["fixed"][1]]
-                page = live_site.status(out, equity, live_book.ledger("fixed", history["fixed"][0]), *(live_book.read(f"{x}.csv") for x in ("signals", "nav", "revisions")))
-                self.assertNotRegex(page, r"\b(nan|None|inf)\b")
-            self.assertEqual(turns, ["SHORT", "LONG"])
-            self.assertEqual(len(live_book.read("nav.csv")), len(closes) - 2)
+                equity = [dict(date=d, martingale_btc=v, fixed_btc=v) for d, v in live_book.day_ends(book, history["martingale"].equity, live_book.HISTORY).items()]
+                page = live_site.status(out, equity, live_book.ledger("martingale", history["martingale"]), *(live_book.read(f"{x}.csv") for x in ("signals", "nav", "revisions")))
+                self.assertNotRegex(page + live_site.card(out, study)["signal"], r"\b(nan|None|inf)\b")
+            # What each run announced for the next open is what the account shows once its prices are in.
+            final = f.run(book, side, live_book.LIVE_START).trades
+            for closed, (way, size, following) in announced.items():
+                at = np.datetime64(closed.replace(tzinfo=None), "s")
+                if at > book.time[-1]:
+                    continue
+                k = int(np.searchsorted(final["opened"], at, "right")) - 1
+                holding = k >= 0 and (final["open"][k] or final["closed"][k] > at)
+                self.assertEqual((way, size), (final["side"][k], final["size"][k]) if holding else (0, 0))
+                if not holding and k + 1 < len(final["size"]):
+                    self.assertEqual(following, final["size"][k + 1])
+            self.assertEqual(set(final["size"].tolist()), {.25, .5, 1.})
+            self.assertGreater(len(flags), 5)
+            days = [r["date"] for r in live_book.read("nav.csv")]
+            self.assertEqual(days, [f"{datetime(2026, 12, 29) + timedelta(k):%Y-%m-%d}" for k in range(len(days))])
             self.assertEqual(live_book.read("revisions.csv"), [])
-            self.assertEqual(sum(bool(x) and x[2] for x in expected.values()), 2)  # each trend wins back the loss before it
+            # Official funding changes a recorded day: noted once, line kept.
+            for r in known:
+                if r["time"].startswith("2027-01-02T08"):
+                    r["funding_open"] = 1e-4
+            for _ in range(2):
+                out, _, live, book, side = live_book.build(known, spot, now)
+                live_book.journal(out, live, book, side, {})
+            self.assertEqual((Path(folder) / "nav.csv").read_text(), seen)
+            self.assertEqual({r["account"] for r in live_book.read("revisions.csv")}, {"martingale", "fixed"})
+            self.assertEqual(len(live_book.read("revisions.csv")), 2 * (len(days) - 4))
 
 
 class Site(unittest.TestCase):

@@ -1,5 +1,7 @@
 # Daily MACD on ETH/BTC: fixed size first, doubling second
 
+> No longer the published rule. On 28 December 2026 the [four-hour rule with an EMA300 filter](H4_FILTER.md) replaced it, before any live account had started.
+
 The four-hour strategy published on 28 December 2026 lost money before 2023, so it was withdrawn. This study applies a stricter order: use the **daily MACD line crossing zero**, require a profit at **one constant size** in every period, and only then test doubling as a way to recover faster.
 
 ![Both accounts since 2019](results/daily.png)
