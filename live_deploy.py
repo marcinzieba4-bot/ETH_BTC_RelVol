@@ -20,6 +20,7 @@ import re
 import sys
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -269,27 +270,27 @@ def deploy(dry=False):
     check(c)
 
 
-def check(c, minutes=4):
+def check(c, seconds=90):
     """Wait until visitors get the new version everywhere."""
     state = json.loads(Path("live/state.json").read_text())
-    wanted = {"/": c["note"], "/index.txt": c["note"], "/strategies/": f'_CONTENT["{ID}"]', f"{BASE}status/": "Generated " , f"{BASE}": NAME,
-              "/data/ethbtctrend.json": state["generated_at"], "/data/strategy_desk.json": c["signal"]}
-    deadline = time.time() + 60 * minutes
+    wanted = {"/": c["note"], "/index.txt": c["note"], "/strategies/": f'_CONTENT["{ID}"]', f"{BASE}status/": state["action"], BASE: NAME,
+              "/data/ethbtctrend.json": state["generated_at"], "/data/strategy_desk.json": json.dumps(c["signal"])}
+
+    def current(path):
+        try:
+            return wanted[path] in urllib.request.urlopen(f"{URL}{path}", timeout=20).read().decode()
+        except OSError:
+            return False
+    deadline = time.time() + seconds
     while True:
-        bad = []
-        for path, text in wanted.items():
-            try:
-                body = urllib.request.urlopen(f"{URL}{path}", timeout=30).read().decode()
-            except OSError as error:
-                body = str(error)
-            if text not in body:
-                bad.append(path)
+        with ThreadPoolExecutor() as pool:
+            bad = [path for path, ok in zip(wanted, pool.map(current, wanted)) if not ok]
         if not bad:
             print("Live check passed:", *wanted)
             return
         if time.time() > deadline:
             raise RuntimeError(f"Live check failed for {bad}")
-        time.sleep(10)
+        time.sleep(5)
 
 
 def restore():
