@@ -1,7 +1,7 @@
 """The published ETH/BTC Trend model book, its live journal and today's signal.
 
-Rules (daily.py, fixed on 28 Dec 2026): daily MACD signal line (12, 26, 9) on spot ETHBTC,
-long above zero and short below zero, traded at the next 00:00 UTC open, 10 bp per fill
+Rules (daily.py, fixed on 28 Dec 2026): daily MACD line, EMA(12) - EMA(26), on spot
+ETHBTC, long above zero and short below zero, traded at the next 00:00 UTC open, 10 bp per fill
 plus funding. Two accounts of 1 BTC:
 
   fixed      0.25 BTC per trade, always
@@ -25,16 +25,16 @@ from cta_data import DAY
 
 LIVE = Path("live")
 LIVE_START = date(2026, 12, 29)
-SPANS = 12, 26, 9
+SPANS = 12, 26
 NAV = ("date", "fixed_btc", "recovery_btc", "fixed_day_pct", "recovery_day_pct", "direction", "recovery_size_x", "eth_btc", "funding", "recorded_at")
-SIGNALS = ("run_at", "day", "eth_btc", "signal_line", "signal", "level_tonight", "level_7d", "action")
+SIGNALS = ("run_at", "day", "eth_btc", "macd_line", "signal", "level_tonight", "level_7d", "action")
 REVISIONS = ("date", "account", "recorded_btc", "recomputed_btc", "noted_at")
 SIDE = {1: "LONG", -1: "SHORT", 0: "FLAT"}
 FAR = 15  # percent. A flip that needs a bigger one-day move is not worth an alert.
 
 
 def market(rows, spot):
-    """(days with perpetual prices, days for the signal). The signal needs only a closed spot day."""
+    """(days with perpetual prices, the same plus newer closed days at spot prices)."""
     grouped = {}
     for r in rows:
         grouped.setdefault(date.fromisoformat(r["time"][:10]), []).append(r)
@@ -47,48 +47,45 @@ def market(rows, spot):
     book = daily.load(live)
     signal, d = list(book), book[-1].day + DAY
     while (last := datetime(d.year, d.month, d.day, 20, tzinfo=UTC)) in spot:
-        signal.append(daily.Day(d, spot[last][1], None, None, None, None, None))
+        close = spot[last][1]
+        signal.append(daily.Day(d, close, spot[last.replace(hour=0)][0], close, 0., 0., 0.))
         d += DAY
     return book, signal
 
 
 def emas(bars, spans=SPANS):
-    """Final (fast, slow, signal) state of the same recursion as cta.signal_line."""
-    f = s = bars[0].spot_close
-    g = 0.
-    kf, ks, kg = (2 / (n + 1) for n in spans)
+    """Final (fast, slow) averages of the same recursion as cta.macd_line."""
+    state = bars[0].spot_close, bars[0].spot_close
     for b in bars:
-        f += kf * (b.spot_close - f)
-        s += ks * (b.spot_close - s)
-        g += kg * (f - s - g)
-    return f, s, g
+        state = step(state, b.spot_close, spans)
+    return state
 
 
 def step(state, price, spans=SPANS):
-    f, s, g = state
-    kf, ks, kg = (2 / (n + 1) for n in spans)
-    f += kf * (price - f)
-    s += ks * (price - s)
-    return f, s, g + kg * (f - s - g)
+    return tuple(x + 2 / (n + 1) * (price - x) for x, n in zip(state, spans))
+
+
+def macd(state):
+    return state[0] - state[1]
 
 
 def held(state, price, bars):
     for _ in range(bars):
         state = step(state, price)
-    return state[2]
+    return macd(state)
 
 
 def flip_level(state, bars):
-    """Price that puts the signal line at zero if every close from now is there."""
+    """Price that puts the MACD line at zero if every close from now is there."""
     at0, at1 = held(state, 0., bars), held(state, 1., bars)
     return -at0 / (at1 - at0)
 
 
 def days_to_flip(state, price, limit=60):
-    side = cta.target("two_sided", state[2])
+    side = cta.target("two_sided", macd(state))
     for n in range(1, limit + 1):
         state = step(state, price)
-        if cta.target("two_sided", state[2]) != side:
+        if cta.target("two_sided", macd(state)) != side:
             return n
     return None
 
@@ -122,13 +119,22 @@ def words(d):
     return f"{d.day} {d:%b %Y}"
 
 
-def restored(signal, r):
-    """The newest close reaches the recovery account's level. The account itself is marked a day later."""
-    return bool(r["restore"]) and (signal["eth_btc"] - r["restore"]) * r["direction"] >= 0
+def upcoming(bars, line):
+    """The recovery account right after the next open, taking that open at the last close.
+
+    The published accounts end a day earlier. Spot prices fill the gap, so this is an estimate.
+    """
+    last = bars[-1]
+    ahead = daily.Day(last.day + DAY, last.spot_close, last.spot_close, last.spot_close, 0., 0., 0.)
+    if ahead.day < LIVE_START:
+        return None
+    trades, path = daily.simulate([*bars, ahead], line, LIVE_START, cap=daily.CAP)
+    t = trades[-1]
+    return dict(account(trades, path), cut=t["opened"] == ahead.day and t["why_in"] == "high")
 
 
-def plan(signal, live):
-    """What the rules say to do, in words."""
+def plan(signal, r):
+    """What the rules say to do, in words. r is the recovery account after the next open."""
     side, other = signal["name"], SIDE[-signal["side"]]
     day = date.fromisoformat(signal["day"])
     if signal["turned"]:
@@ -144,43 +150,44 @@ def plan(signal, live):
                  f"({'+' if move > 0 else '−'}{abs(move):.1f}%).")
     else:
         text += " The next daily close cannot realistically turn it."
-    r = live and live["recovery"]
-    if r and signal["turned"]:
-        text += (" Recovery account: open 0.50 BTC instead, unless the closed trade brings it back to its high." if r["size_x"] > 1
-                 else " Recovery account: open 0.50 BTC instead if the closed trade lost money.")
-    elif r and r["size_x"] > 1:
-        text += (" Recovery account: this close restored its high, so go back to 0.25 BTC now." if restored(signal, r)
-                 else f" Recovery account: 0.50 BTC until a daily close {'above' if r['direction'] > 0 else 'below'} {r['restore']:.5f} restores its high.")
+    if r and signal["turned"] and day + DAY > LIVE_START:
+        text += f" Recovery account: open {daily.BASE * r['size_x']:.2f} BTC."
+    elif r and r["cut"]:
+        text += " Recovery account: this close restored its high, so go back to 0.25 BTC now."
+    if r and r["size_x"] > 1:
+        text += (f" {'Keep that size' if signal['turned'] else 'Recovery account: 0.50 BTC'} until a daily close {'above' if r['direction'] > 0 else 'below'} "
+                 f"about {r['restore']:.5f} restores its high.")
     return text
 
 
 def build(rows, spot, now=None):
     now = now or datetime.now(UTC)
     book, bars = market(rows, spot)
-    line = cta.signal_line(bars)
+    line = cta.macd_line(bars)
     last, state = bars[-1], emas(bars)
-    if abs(state[2] - line[last.day]) > 1e-15:
-        raise ArithmeticError("Signal recursion disagrees with the study's signal line")
-    side = cta.target("two_sided", state[2])
+    if abs(macd(state) - line[last.day]) > 1e-15:
+        raise ArithmeticError("Signal recursion disagrees with the study's MACD line")
+    side = cta.target("two_sided", macd(state))
     start = last.day
     for b in reversed(bars):
         if cta.target("two_sided", line[b.day]) != side:
             break
         start = b.day
     price, through = last.spot_close, book[-1].day
-    signal = dict(side=side, name=SIDE[side], value=state[2], day=last.day.isoformat(), eth_btc=price, since=(start + DAY).isoformat(), turned=start == last.day,
-                  rising=state[2] > line[last.day - DAY], level_tonight=flip_level(state, 1), level_7d=flip_level(state, 7),
+    signal = dict(side=side, name=SIDE[side], value=macd(state), day=last.day.isoformat(), eth_btc=price, since=(start + DAY).isoformat(), turned=start == last.day,
+                  rising=macd(state) > line[last.day - DAY], level_tonight=flip_level(state, 1), level_7d=flip_level(state, 7),
                   moves=[dict(move_pct=m, price=price * (1 + m / 100), days=days_to_flip(state, price * (1 + m / 100)))
                          for m in ((-3, -5, -10, -15) if side > 0 else (3, 5, 10, 15))])
     history = {rule: daily.simulate(book, line, **options) for rule, options in daily.RULES}
     live = {rule: daily.simulate(book, line, LIVE_START, **options) for rule, options in daily.RULES} if through >= LIVE_START else None
     equity = {rule: {p["day"]: p["equity"] for p in path} for rule, (_, path) in history.items()}
-    out = dict(rule="daily MACD signal line (12, 26, 9)", through=through.isoformat(), generated_at=now.isoformat(timespec="seconds"), signal=signal,
+    out = dict(rule="daily MACD line, EMA(12) - EMA(26), above or below zero", through=through.isoformat(), generated_at=now.isoformat(timespec="seconds"), signal=signal,
                live_start=LIVE_START.isoformat(), live={rule: account(*run) for rule, run in live.items()} if live else None,
                performance={rule: periods(e, through) for rule, e in equity.items()},
                stats={rule: daily.metrics(*run) for rule, run in history.items()},
                estimated_funding_from=next((r["time"][:10] for r in rows if r["funding_src"] == "est"), None))
-    out["action"] = plan(signal, out["live"])
+    out["recovery_next"] = upcoming(bars, line)
+    out["action"] = plan(signal, out["recovery_next"])
     return out, history, live, book
 
 
@@ -227,7 +234,7 @@ def journal(out, live, marks, funding):
     save("revisions.csv", REVISIONS, revisions)
     signals, s = read("signals.csv"), out["signal"]
     if not signals or signals[-1]["day"] != s["day"]:
-        signals.append(dict(run_at=stamp, day=s["day"], eth_btc=s["eth_btc"], signal_line=f"{s['value']:.9f}", signal=s["name"],
+        signals.append(dict(run_at=stamp, day=s["day"], eth_btc=s["eth_btc"], macd_line=f"{s['value']:.9f}", signal=s["name"],
                             level_tonight=f"{s['level_tonight']:.6f}", level_7d=f"{s['level_7d']:.6f}", action=out["action"]))
     save("signals.csv", SIGNALS, signals)
     out["revisions_this_run"] = fresh

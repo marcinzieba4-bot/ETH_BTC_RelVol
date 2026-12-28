@@ -1,38 +1,38 @@
 {
- "rule": "daily MACD signal line (12, 26, 9)",
+ "rule": "daily MACD line, EMA(12) - EMA(26), above or below zero",
  "through": "2026-12-27",
- "generated_at": "2026-12-28T13:11:26+00:00",
+ "generated_at": "2026-12-28T14:21:23+00:00",
  "signal": {
   "side": 1,
   "name": "LONG",
-  "value": 0.0008075868432384198,
+  "value": 0.000694169906475986,
   "day": "2026-12-27",
   "eth_btc": 0.03204,
-  "since": "2026-12-07",
+  "since": "2026-12-05",
   "turned": false,
   "rising": false,
-  "level_tonight": -0.016582323001078994,
-  "level_7d": 0.028907405858593443,
+  "level_tonight": 0.023912388709876047,
+  "level_7d": 0.0304856719369883,
   "moves": [
    {
     "move_pct": -3,
     "price": 0.031078799999999997,
-    "days": 25
+    "days": 17
    },
    {
     "move_pct": -5,
     "price": 0.030437999999999996,
-    "days": 13
+    "days": 7
    },
    {
     "move_pct": -10,
     "price": 0.028836,
-    "days": 7
+    "days": 3
    },
    {
     "move_pct": -15,
     "price": 0.027233999999999998,
-    "days": 6
+    "days": 2
    }
   ]
  },
@@ -40,61 +40,62 @@
  "live": null,
  "performance": {
   "fixed": {
-   "mtd": -1.3223119257892768,
-   "qtd": -1.4642575190249585,
-   "ytd": 2.8812063656074027,
-   "last_12m": 2.626793198537314,
-   "all": 9.323660690069335
+   "mtd": -1.442352106431355,
+   "qtd": 0.2585578421594237,
+   "ytd": 3.0237156072878246,
+   "last_12m": 2.8013065938995663,
+   "all": 24.756051860070993
   },
   "recovery": {
-   "mtd": -2.01044811700819,
-   "qtd": -2.2245974315429295,
-   "ytd": 4.479909649042768,
-   "last_12m": 4.078732939675622,
-   "all": 42.80585439741999
+   "mtd": -2.26709775135856,
+   "qtd": 0.41045322896662295,
+   "ytd": 4.879117120791698,
+   "last_12m": 4.514254328826106,
+   "all": 57.4139185655343
   }
  },
  "stats": {
   "fixed": {
-   "return_pct": 9.323660690069335,
-   "cagr_pct": 1.1220591042999883,
-   "max_dd_pct": -28.86654131705858,
-   "calmar": 0.038870576560445486,
-   "sharpe": 0.091563343461269,
+   "return_pct": 24.756051860070993,
+   "cagr_pct": 2.8073495743319965,
+   "max_dd_pct": -28.488853345032318,
+   "calmar": 0.09854203468043483,
+   "sharpe": 0.24312653835639553,
    "longest_wait_days": 2053,
-   "high": 1.2309078842964374,
+   "high": 1.3909125997047045,
    "high_day": "2021-05-14",
-   "drawdown_now_pct": -11.184531283950161,
-   "trades": 66,
-   "wins": 23,
-   "trends": 67,
-   "top_two_btc": 0.2996672107006627,
-   "rest_btc": -0.20643060379996997,
+   "drawdown_now_pct": -10.306332772772976,
+   "trades": 86,
+   "wins": 27,
+   "trends": 87,
+   "top_two_btc": 0.30955215856467344,
+   "rest_btc": -0.06199163996396284,
    "avg_size_x": 1.0,
-   "fees_btc": 0.03336513824494623,
-   "carry_btc": -0.01721735581082499
+   "fees_btc": 0.04339855839397613,
+   "carry_btc": -0.021184049968434707
   },
   "recovery": {
-   "return_pct": 42.80585439741999,
-   "cagr_pct": 4.561009428418172,
-   "max_dd_pct": -36.45008925236082,
-   "calmar": 0.12513026777081931,
-   "sharpe": 0.2678439744517081,
-   "longest_wait_days": 1571,
-   "high": 1.5621737640470916,
-   "high_day": "2022-09-08",
-   "drawdown_now_pct": -8.58516659026728,
-   "trades": 77,
-   "wins": 26,
-   "trends": 67,
-   "top_two_btc": 0.44563352838306425,
-   "rest_btc": -0.017574984408864625,
-   "avg_size_x": 1.8005483207676491,
-   "fees_btc": 0.07077074430334114,
-   "carry_btc": -0.02483972387967597
+   "return_pct": 57.4139185655343,
+   "cagr_pct": 5.843490768063475,
+   "max_dd_pct": -35.730542661194264,
+   "calmar": 0.16354329749404822,
+   "sharpe": 0.3711710961867675,
+   "longest_wait_days": 1520,
+   "high": 1.6622720818328367,
+   "high_day": "2022-10-29",
+   "drawdown_now_pct": -5.301953701846296,
+   "trades": 97,
+   "wins": 34,
+   "trends": 87,
+   "top_two_btc": 0.4458448076709214,
+   "rest_btc": 0.12829437798442353,
+   "avg_size_x": 1.8087731322823852,
+   "fees_btc": 0.08963719113246671,
+   "carry_btc": -0.02531863688832933
   }
  },
  "estimated_funding_from": "2026-12-18",
+ "recovery_next": null,
  "action": "LONG ETH/BTC, 0.25 BTC per 1 BTC of capital. The live accounts open it on 29 Dec 2026 at 00:00 UTC. The next daily close cannot realistically turn it.",
  "revisions_this_run": 0,
  "notes": []

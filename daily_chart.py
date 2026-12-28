@@ -22,7 +22,7 @@ for key, name, color, width in (("recovery_btc", "Recovery sizing, up to 2×", "
 top.axvline(date(2023, 1, 1), color="#c9c8c4", lw=1)
 low.axvline(date(2023, 1, 1), color="#c9c8c4", lw=1)
 top.text(date(2023, 1, 15), top.get_ylim()[1], "2023", va="top", fontsize=9, color="#52514e")
-top.set_title("Daily MACD signal line on ETH/BTC: thin but positive at fixed size, deeper swings with doubling", loc="left", fontsize=12, fontweight="bold")
+top.set_title("Daily MACD line crossing zero, ETH/BTC: gains before 2023, flat since", loc="left", fontsize=12, fontweight="bold")
 top.set_ylabel("Account, BTC")
 low.set_ylabel("Below previous high, %")
 for ax in (top, low):

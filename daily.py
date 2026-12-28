@@ -1,7 +1,7 @@
-"""Daily ETH/BTC MACD signal line: first at one constant size, then with recovery sizing.
+"""Daily ETH/BTC MACD line: first at one constant size, then with recovery sizing.
 
-Signal: 9-day EMA of EMA(12) - EMA(26) on the daily spot close. Long above zero, short
-below, traded at the next 00:00 UTC open. Everything is in BTC on a 1 BTC account.
+Signal: MACD line, EMA(12) - EMA(26) of the daily spot close, no smoothing. Long above zero,
+short below, traded at the next 00:00 UTC open. Everything is in BTC on a 1 BTC account.
 
   fixed      0.25 BTC of ETH/BTC per trade, whatever happened before
   recovery   0.50 BTC after a loss, back to 0.25 at the first open after a daily close
@@ -123,17 +123,18 @@ def metrics(trades, path):
 
 
 RULES = (("fixed", dict(cap=1)), ("recovery", dict(cap=CAP)))
-NAMED = (("signal line above zero", 12, 26, 9), ("MACD line above zero", 12, 26, 9), ("MACD line above signal line", 12, 26, 9))
+MAIN = "MACD line above zero"
+OTHERS = "signal line above zero", "MACD line above signal line"
 
 
 def cell(job):
-    kind, fast, slow, period = job
+    kind, fast, slow = job
     days = load()
-    line = cta.signal_line(days, period, fast=fast, slow=slow)
-    if kind != NAMED[0][0]:
-        raw = cta.macd_line(days, fast, slow)
-        line = raw if kind == NAMED[1][0] else {d: raw[d] - line[d] for d in raw}
-    row = dict(rule=kind, fast=fast, slow=slow, signal=period)
+    line = cta.macd_line(days, fast, slow)
+    if kind != MAIN:
+        smooth = cta.signal_line(days, 9, fast=fast, slow=slow)
+        line = smooth if kind == OTHERS[0] else {d: line[d] - smooth[d] for d in line}
+    row = dict(rule=kind, fast=fast, slow=slow)
     for name, a, z in PERIODS[:4]:
         trades, path = simulate(days, line, a, z)
         row[name] = metrics(trades, path)["return_pct"]
@@ -162,7 +163,7 @@ def years(path):
 
 def study():
     days = load()
-    line = cta.signal_line(days)
+    line = cta.macd_line(days)
     rows = []
     variants = RULES + (("double until the signal turns", dict(cap=CAP, trim=False)), ("recovery, up to 4x", dict(cap=4)),
                         ("fixed, one day late", dict(cap=1, lag=2)), ("recovery, one day late", dict(cap=CAP, lag=2)),
@@ -175,9 +176,9 @@ def study():
                 rows.append(dict(period=name, start=a, rule="fixed, recovery's average size", **metrics(*simulate(days, line, a, z, base=same))))
     write("daily_periods.csv", rows, digits=6)
 
-    jobs = [(NAMED[0][0], f, s, g) for f in (5, 8, 12, 16, 20, 30) for s in (20, 26, 35, 50, 75, 100) if s > 1.4 * f for g in (3, 5, 9, 14, 20, 30)]
+    jobs = [(MAIN, f, s) for f in (5, 8, 10, 12, 15, 16, 20, 25, 30) for s in (20, 26, 30, 35, 40, 50, 60, 75, 100) if s > 1.4 * f]
     with ProcessPoolExecutor() as pool:
-        grid = list(pool.map(cell, jobs + list(NAMED[1:]), chunksize=6))
+        grid = list(pool.map(cell, jobs + [(k, 12, 26) for k in OTHERS], chunksize=6))
     write("daily_grid.csv", grid, digits=4)
 
     delay = []

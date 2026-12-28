@@ -113,7 +113,7 @@ def main():
     names = [n for n in table[0] if n != "month"]
     others = {n: {r["month"]: float(r[n]) for r in table if r[n]} for n in names}
     days = daily.load()
-    line, own = cta.signal_line(days), {}
+    line, own = cta.macd_line(days), {}
     for rule, options in daily.RULES:
         _, path = daily.simulate(days, line, **options)
         ends = {f"{p['day']:%Y-%m}": p["equity"] for p in path}

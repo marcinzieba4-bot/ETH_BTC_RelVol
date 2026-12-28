@@ -42,7 +42,7 @@ class Data(unittest.TestCase):
 
 class Book(unittest.TestCase):
     def test_flip_level_puts_the_signal_at_zero(self):
-        state = (0.032, 0.031, 0.0008)
+        state = (0.032, 0.031)
         level = live_book.flip_level(state, 7)
         self.assertAlmostEqual(live_book.held(state, level, 7), 0, places=12)
         self.assertLess(live_book.held(state, level * 0.99, 7), 0)
@@ -50,11 +50,11 @@ class Book(unittest.TestCase):
     def test_four_hour_bars_become_one_day(self):
         base = [daily.Day(date(2026, 12, 17), .03, .03, .03, 0., 0., 0.)]
         rows = [dict(time=f"2026-12-18T{h:02d}:00:00+00:00", spot_close=.030 + h / 1e4, perp_open=.031 + h / 1e4, perp_close=.032 + h / 1e4, funding_open=h / 8 + 1) for h in range(0, 24, 4)]
-        spot = {datetime(2026, 12, 19, 20, tzinfo=UTC): (.03, .0333), datetime(2026, 12, 20, 16, tzinfo=UTC): (.03, .04)}
+        spot = {datetime(2026, 12, 19, tzinfo=UTC): (.0321, .03), datetime(2026, 12, 19, 20, tzinfo=UTC): (.03, .0333), datetime(2026, 12, 20, 16, tzinfo=UTC): (.03, .04)}
         with mock.patch.object(daily, "load", lambda live=(): base + list(live)):
             book, signal = live_book.market(rows, spot)
             self.assertEqual(book[-1], daily.Day(date(2026, 12, 18), .032, .031, .034, 1., sum(h / 8 + 1 for h in range(4, 24, 4)), 0.))
-            self.assertEqual([(d.day.day, d.spot_close) for d in signal[-1:]], [(19, .0333)])  # the unfinished 20th is ignored
+            self.assertEqual([(d.day.day, d.open, d.close) for d in signal[-1:]], [(19, .0321, .0333)])  # the unfinished 20th is ignored
             with self.assertRaises(ValueError):
                 live_book.market(rows[:-1], spot)
 
@@ -111,8 +111,7 @@ class ComingDays(unittest.TestCase):
         spot = {datetime.fromisoformat(r["time"]): (float(r["spot_open"]), float(r["spot_close"])) for r in rows}
         closes = [.0318 * .987 ** k for k in range(14)]
         closes += [closes[-1] * 1.03 ** k for k in range(1, 20)]
-        closes.append(.05)  # far enough to win back the losses
-        study, before, seen, turns = live_site.study(), .032, "", []
+        study, before, seen, turns, expected = live_site.study(), .032, "", [], {}
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(live_book, "LIVE", Path(folder)):
             for n, close in enumerate(closes):
                 day = datetime(2026, 12, 28, tzinfo=UTC) + timedelta(n)
@@ -126,13 +125,21 @@ class ComingDays(unittest.TestCase):
                 live_book.journal(out, live, {d.day.isoformat(): d.close for d in book[-60:]}, {})
                 self.assertEqual((out["signal"]["day"], out["through"]), (f"{day:%Y-%m-%d}", f"{day - timedelta(1):%Y-%m-%d}"))
                 self.assertEqual(out["live"] is None, n < 2)
+                # What each run announced for the next open is what the account shows once its prices are in.
+                r, act = out["recovery_next"], out["action"]
+                expected[(day + timedelta(1)).date()] = r and (r["direction"], r["size_x"], r["cut"])
+                if live:
+                    marked, t = live["recovery"][1][-1], live["recovery"][0][-1]
+                    self.assertEqual((marked["side"], marked["size_x"], t["opened"] == marked["day"] and t["why_in"] == "high"), expected[marked["day"]])
+                self.assertEqual("go back to 0.25 BTC now" in act, bool(r) and r["cut"])
+                self.assertEqual("restores its high" in act, bool(r) and r["size_x"] == 2)
                 nav = (Path(folder) / "nav.csv").read_text()
                 self.assertTrue(nav.startswith(seen))
                 seen = nav
                 if out["signal"]["turned"]:
                     turns.append(out["signal"]["name"])
                     self.assertIn(f"TRADE: the signal turned {turns[-1]}", out["action"])
-                    self.assertIn("Recovery account: open 0.50 BTC instead", out["action"])
+                    self.assertIn("Recovery account: open 0.50 BTC.", out["action"])
                     self.assertIn(f"Turned {turns[-1]}", live_site.card(out, study)["signal"])
                 equity = [dict(date=p["day"].isoformat(), fixed_btc=p["equity"]) for p in history["fixed"][1]]
                 page = live_site.status(out, equity, live_book.ledger("fixed", history["fixed"][0]), *(live_book.read(f"{x}.csv") for x in ("signals", "nav", "revisions")))
@@ -140,8 +147,7 @@ class ComingDays(unittest.TestCase):
             self.assertEqual(turns, ["SHORT", "LONG"])
             self.assertEqual(len(live_book.read("nav.csv")), len(closes) - 2)
             self.assertEqual(live_book.read("revisions.csv"), [])
-            self.assertEqual(out["live"]["recovery"]["size_x"], 2)  # the account is marked a day behind
-            self.assertIn("this close restored its high, so go back to 0.25 BTC now", out["action"])
+            self.assertEqual(sum(bool(x) and x[2] for x in expected.values()), 2)  # each trend wins back the loss before it
 
 
 class Site(unittest.TestCase):

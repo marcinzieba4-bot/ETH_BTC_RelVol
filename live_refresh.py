@@ -32,7 +32,7 @@ def main(local=False):
     for note in book["notes"]:
         print("note:", note)
     changed = f"SIGNAL CHANGED to {s['name']} - " if s["turned"] and (not before or before[-1]["day"] != s["day"]) else ""
-    if live and live["recovery"]["size_x"] > 1 and not s["turned"] and live_book.restored(s, live["recovery"]):
+    if book["recovery_next"] and book["recovery_next"]["cut"] and not s["turned"]:
         changed = "RECOVERY ACCOUNT BACK TO NORMAL SIZE - "
     print(f"action: {book['action']}")
     print(f"revisions this run: {book['revisions_this_run']}")

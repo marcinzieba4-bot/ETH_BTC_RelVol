@@ -65,14 +65,14 @@ class Study(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.days = daily.load()
-        cls.line = cta.signal_line(cls.days)
+        cls.line = cta.macd_line(cls.days)
 
     def test_later_prices_do_not_change_earlier_days(self):
         cut = 2500
         changed = [d if n < cut else d._replace(spot_close=9., open=9., close=9.) for n, d in enumerate(self.days)]
         for _, options in daily.RULES:
             a = daily.simulate(self.days, self.line, **options)[1]
-            b = daily.simulate(changed, cta.signal_line(changed), **options)[1]
+            b = daily.simulate(changed, cta.macd_line(changed), **options)[1]
             known = cut - (daily.START - self.days[0].day).days
             self.assertEqual([p["equity"] for p in a[:known]], [p["equity"] for p in b[:known]])
 

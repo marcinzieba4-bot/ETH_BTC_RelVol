@@ -63,7 +63,8 @@ def pct(x, digits=1):
 
 
 def num(x, digits=4, sign=False):
-    return ((MINUS if x < 0 else "+" if sign else "") + f"{abs(x):.{digits}f}")
+    text = f"{abs(x):.{digits}f}"
+    return ("" if float(text) == 0 else MINUS if x < 0 else "+" if sign else "") + text
 
 
 def tone(x):
@@ -151,12 +152,14 @@ def losing_run(trades):
 def study():
     """Everything the pages quote from the research files."""
     grid = result("daily_grid")
-    settings = [r for r in grid if r["rule"] == "signal line above zero"]
+    settings = [r for r in grid if r["rule"] == "MACD line above zero"]
+    quick = [r["2019 – 2022"] > 0 for r in settings if r["slow"] <= 35]
+    slow = [r["2019 – 2022"] > 0 for r in settings if r["slow"] > 35]
     starts = result("daily_starts")
     middle = {k: median(r[k] for r in starts) for k in starts[0] if k != "start"}
     correlations = result("portfolio_correlation")
     return dict(run=losing_run(result("daily_trades")), period=result("daily_periods", "period", "rule"), delay=result("daily_delay", "trade_hour_utc", "rule"), years=result("daily_years"),
-                settings=len(settings), good=sum(r["2019 – 2022"] > 0 for r in settings), named={r["rule"]: r for r in grid if r not in settings},
+                quick=quick, slow=slow, recent=sum(r["2023 – now"] > 0 for r in settings), named={r["rule"]: r for r in grid if r not in settings},
                 starts=starts, middle=middle, correlations=correlations, average=fmean(r["fixed"] for r in correlations),
                 portfolio=result("portfolio", "start", "portfolio", "money"), h4=result("early_spot", "rule", "end_exclusive"))
 
@@ -172,8 +175,9 @@ def report(b, equity, trades, early, r):
     before, after = P[B, "fixed"], P[C, "fixed"]
     s, m, mid = S["fixed"], S["recovery"], r["middle"]
     starts, run = r["starts"], r["run"]
+    average = [fmean(x[f"{k}_longest_wait_days"] for x in starts) for k in ("fixed", "recovery")]
     same = {name: row for (name, rule), row in P.items() if rule == "fixed, recovery's average size"}
-    noon, late = r["delay"][12., "fixed"], P[B, "fixed, one day late"]
+    late = P[B, "fixed, one day late"]
     h4_end = r["h4"]["fixed", "2023-01-01"], r["h4"]["double2 with recovery exit", "2023-01-01"]
     tiles = "".join((
         tile("Before 2023, fixed size", f'<span class="pos">{pct(before["return_pct"])}</span>', "January 2019 to December 2022, in BTC"),
@@ -182,8 +186,8 @@ def report(b, equity, trades, early, r):
         tile("With recovery sizing", pct(m["return_pct"]), f'since 2019, against {pct(s["return_pct"])} at fixed size'),
         tile("Link to our other strategies", num(r["average"], 2, True), f'average monthly correlation with {len(r["correlations"])} strategies')))
     how = f"""<div class="two"><div class="panel"><h3>The strategy: one constant size</h3><ol>
-<li><b>Signal.</b> Take daily ETH/BTC closes at 00:00 UTC. Compute EMA(12) minus EMA(26), then smooth it with EMA(9). That is the standard daily MACD signal line.</li>
-<li><b>Above zero:</b> long ETH/BTC. <b>Below zero:</b> short. It turns about eight times a year.</li>
+<li><b>Signal.</b> Take daily ETH/BTC closes at 00:00 UTC. The MACD line is EMA(12) minus EMA(26), with no further smoothing.</li>
+<li><b>Above zero:</b> long ETH/BTC. <b>Below zero:</b> short. It crosses zero about {s["trades"] / (len(equity) / 365.25):.0f} times a year.</li>
 <li><b>Size.</b> 0.25 BTC of ETH/BTC for each 1 BTC of capital, on every trade, whatever happened before.</li>
 <li><b>Entry.</b> Trade right after the daily close that turned the signal. The old position closes and the new one opens together.</li></ol></div>
 <div class="panel"><h3>Optional: recovery sizing</h3><ol>
@@ -192,7 +196,7 @@ def report(b, equity, trades, early, r):
 <li><b>What it is for.</b> It shortens the wait to get back to a high. It is a capped martingale and has no edge of its own: it only makes the same signal bigger after a loss.</li>
 <li><b>When to skip it.</b> If this is the only strategy you run. See the portfolio section below.</li></ol></div></div>"""
     use = f"""<ul><li><b>Starting now.</b> The signal is {now["name"].lower()}. Take 0.25 BTC of {now["name"].lower()} ETH/BTC per 1 BTC of capital set aside for this strategy, at normal size even if a tracked account is doubled.</li>
-<li><b>Be on time.</b> Trading at noon instead of midnight UTC took the 2019 – 2022 result from {pct(before["return_pct"])} to {pct(noon[B])}. A full day late made it {pct(late["return_pct"])}. The <a href="{BASE}status/">status page</a> is updated just after the daily close and shows the closing price that would turn the signal next.</li>
+<li><b>Be on time.</b> Trading a full day late took the 2019 – 2022 result from {pct(before["return_pct"])} to {pct(late["return_pct"])}, and since 2023 from {pct(after["return_pct"])} to {pct(P[C, "fixed, one day late"]["return_pct"])}. A few hours mattered little. The <a href="{BASE}status/">status page</a> is updated just after the daily close and shows the closing price that would turn the signal next.</li>
 <li><b>Keep it small and next to other strategies.</b> On its own it has been below its May 2021 high for more than five years. As one of seven equal parts of a portfolio, the longest wait was {r["portfolio"]["2019-01", "with ETH/BTC fixed", "rebalanced"]["longest_wait_months"]:.0f} months.</li>
 <li><b>Do not raise the cap to 4×.</b> It took the drawdown from {pct(P["2019 – now", "recovery"]["max_dd_pct"], 0)} to {pct(P["2019 – now", "recovery, up to 4x"]["max_dd_pct"], 0)}.</li></ul>"""
     period_rows = []
@@ -203,7 +207,8 @@ def report(b, equity, trades, early, r):
     year_rows = ["<tr>" + td(f'{y["year"]:.0f}' + (" from June" if y["year"] == 2016 else " so far" if f'{y["year"]:.0f}' == b["through"][:4] else "")) + signed(y["fixed"]) + signed(y["recovery"]) + "</tr>"
                  for y in r["years"]]
     compare = "".join("<tr>" + td(label) + td(show(mid["fixed_" + k])) + td(show(mid["recovery_" + k])) + "</tr>" for label, k, show in (
-        ("Typical longest wait for a new high", "longest_wait_days", lambda v: f"{v:.0f} days"), ("Typical return", "return_pct", pct), ("Typical largest drawdown", "max_dd_pct", pct)))
+        ("Typical return", "return_pct", pct), ("Typical largest drawdown", "max_dd_pct", pct)))
+    compare = "<tr>" + td("Average longest wait for a new high") + "".join(td(f"{v:.0f} days") for v in average) + "</tr>" + compare
     worst = [min(x[f"{k}_max_dd_pct"] for x in starts) for k in ("fixed", "recovery")]
     lost = [sum(x[f"{k}_return_pct"] < 0 for x in starts) for k in ("fixed", "recovery")]
     compare += "<tr>" + td("Worst drawdown of any start") + td(pct(worst[0])) + td(pct(worst[1])) + "</tr><tr>" + td("Lost money") + "".join(td(f"{n} of {len(starts)}") for n in lost) + "</tr>"
@@ -215,10 +220,10 @@ def report(b, equity, trades, early, r):
             mixes.append("<tr>" + td(f"Since {label}") + td(title, "l") + td(f'{x["strategies"]:.0f}') + down(x["max_dd_pct"]) + td(f'{x["longest_wait_months"]:.0f} months') + "</tr>")
     links = "".join("<tr>" + td(x["strategy"]) + td(f'{x["months"]:.0f}') + td(num(x["fixed"], 2, True)) + td(num(x["recovery"], 2, True)) + "</tr>" for x in sorted(r["correlations"], key=lambda x: x["fixed"]))
     moved, still = (r["portfolio"]["2022-01", "with ETH/BTC recovery", k] for k in ("rebalanced", "never moved"))
-    line_above, cross = r["named"]["MACD line above zero"], r["named"]["MACD line above signal line"]
-    body = f"""<h1>{NAME}</h1><p class="lede">Holds ETH against BTC when the daily MACD signal line is above zero and shorts it when the line is below. One constant size. Everything is measured in BTC, so the result does not depend on whether crypto itself rises. <a href="{BASE}status/">What is on now →</a></p>
+    smooth, cross = r["named"]["signal line above zero"], r["named"]["MACD line above signal line"]
+    body = f"""<h1>{NAME}</h1><p class="lede">Holds ETH against BTC when the daily MACD line is above zero and shorts it when the line is below. One constant size. Everything is measured in BTC, so the result does not depend on whether crypto itself rises. <a href="{BASE}status/">What is on now →</a></p>
 <div class="grid">{tiles}</div>
-<div class="panel now"><h3>The short version</h3><p>At fixed size it made money both before 2023 and since, but only just: about {S["fixed"]["cagr_pct"]:.0f}% a year since 2019 with a {abs(s["max_dd_pct"]):.0f}% drawdown on the way. Its value is that it moves on its own, unrelated to our other strategies. Treat it as a small part of a portfolio, not as a strategy to run alone.</p></div>
+<div class="panel now"><h3>The short version</h3><p>At fixed size, without any doubling, it made {pct(before["return_pct"])} from 2019 to 2022, with a gain in each of the four years. Since 2023 it has been about flat, with a {abs(after["max_dd_pct"]):.0f}% drawdown on the way. It moves on its own, unrelated to our other strategies. Treat it as a small part of a portfolio, not as a strategy to run alone.</p></div>
 <h2>How it works</h2>{how}<h2>How to use it</h2>{use}
 <h2>Account since 2019</h2><div class="panel">{legend(("Fixed size", "var(--a)"), ("Recovery sizing", "var(--cash)"))}<div class="chart"><canvas id="eq"></canvas></div><p class="note">1 BTC starting account, daily closes, 10 bp per fill. Until May 2023: spot prices with the published ETHUSDT minus BTCUSDT perpetual funding, and an assumed 5% a year in 2019. After that: the ETHBTC perpetual and its own funding.</p></div>
 <h2>Drawdown</h2><div class="panel">{legend(("Fixed size", "var(--a)"), ("Recovery sizing", "var(--cash)"))}<div class="chart sm"><canvas id="dd"></canvas></div><p class="note">Percent below the previous account high. The fixed-size account has been below its May 2021 high ever since.</p></div>
@@ -226,9 +231,9 @@ def report(b, equity, trades, early, r):
 <h2>Results by period</h2>{table(("In BTC", "Fixed size", "Drawdown", "Longest wait, days", "Recovery sizing", "Drawdown", "Longest wait, days"), period_rows)}
 <p class="note">Each period starts with a new 1 BTC account. Study data to 17 December 2026.</p>
 <div class="two"><div>{table(("Year", "Fixed size", "Recovery sizing"), year_rows)}</div><div class="panel"><h3>2016 to 2018</h3>{legend(("Fixed size", "var(--a)"), ("Recovery sizing", "var(--cash)"))}<div class="chart sm"><canvas id="early"></canvas></div><p class="note">Separate 1 BTC account from June 2016, weekly points. One long trade from January to July 2017 made most of the {pct(P[A, "fixed"]["return_pct"], 0)}. ETH was far smaller then, so do not expect it again.</p></div></div>
-<h2>What recovery sizing does</h2><p>A new 1 BTC account was started every month from 2019 to 2024 and run for two years. Recovery sizing got back to a high sooner in {100 * sum(x["recovery_longest_wait_days"] < x["fixed_longest_wait_days"] for x in starts) / len(starts):.0f}% of them and never took longer. The price is a much deeper worst case.</p>
+<h2>What recovery sizing does</h2><p>A new 1 BTC account was started every month from 2019 to 2024 and run for two years. Recovery sizing got back to a high sooner in {100 * sum(x["recovery_longest_wait_days"] < x["fixed_longest_wait_days"] for x in starts) / len(starts):.0f}% of them and never took longer. On average it saved {average[0] - average[1]:.0f} days. It helped when trends returned soon, for accounts opened in 2019 or 2024. It did almost nothing for accounts opened in 2022 and 2023, where it roughly doubled the loss.</p>
 {table((f"{len(starts)} two-year accounts", "Fixed size", "Recovery sizing"), [compare])}
-<p>Part of the extra return is simply a bigger position: recovery sizing held {P["2019 – now", "recovery"]["avg_size_x"]:.1f}× on average since 2019. Holding that size all the time would have made {pct(same["2019 – now"]["return_pct"])} with a {pct(same["2019 – now"]["max_dd_pct"], 0)} drawdown, so the timing helped after 2019. From 2016 to 2018 it hurt: {pct(P[A, "recovery"]["return_pct"], 0)} against {pct(same[A]["return_pct"], 0)}.</p>
+<p>Part of the extra return is simply a bigger position: recovery sizing held {P["2019 – now", "recovery"]["avg_size_x"]:.1f}× on average since 2019. Holding that size all the time would have made {pct(same["2019 – now"]["return_pct"])} with a {pct(same["2019 – now"]["max_dd_pct"], 0)} drawdown, so the timing added a little after 2019. From 2016 to 2018 it hurt: {pct(P[A, "recovery"]["return_pct"], 0)} against {pct(same[A]["return_pct"], 0)}.</p>
 <h2>Next to our other strategies</h2><p>This strategy has almost no link to the others we publish. That is what makes a bad stretch here bearable, with or without the doubling. The combined portfolio was never below its high for long, while this strategy alone waited for years.</p>
 {table(("Window", "Equal parts, evened out monthly", "Parts", "Largest drawdown", "Longest wait"), mixes, (1,))}
 <ul><li><b>In a portfolio the doubling hardly shows.</b> The worst month with recovery sizing cost {abs(r["portfolio"]["2019-01", "ETH/BTC recovery alone", "rebalanced"]["worst_month_effect_pct"]):.1f}% of this strategy’s capital, but {abs(moved["worst_month_effect_pct"]):.1f}% of an eleven-part portfolio.</li>
@@ -237,12 +242,12 @@ def report(b, equity, trades, early, r):
 {table(("Monthly correlation with", "Months", "Fixed size", "Recovery sizing"), [links])}
 <h2>What to keep in mind</h2><ul>
 <li><b>The profit is thin.</b> The best two trends since 2019 earned {num(s["top_two_btc"], 2)} BTC. All the others together lost {num(abs(s["rest_btc"]), 2)}. {100 * s["wins"] / s["trades"]:.0f}% of trades made money.</li>
-<li><b>It depends on the exact setting.</b> Of {r["settings"]} nearby MACD settings, {r["good"]} made money at fixed size from 2019 to 2022. The standard one is among them. Slower ones mostly lost.</li>
-<li><b>Other ways to read the same MACD did better before 2023,</b> which is mildly reassuring: {pct(line_above[B], 0)} for the MACD line above zero and {pct(cross[B], 0)} for the MACD line above its signal line. The second one has lost {abs(cross[C]):.0f}% since 2023. They were checked afterwards, so they are not a reason to switch.</li>
+<li><b>Similar settings agree, slow ones do not.</b> With a slow average of 35 days or less, {sum(r["quick"])} of {len(r["quick"])} settings made money at fixed size from 2019 to 2022. With a longer one, only {sum(r["slow"])} of {len(r["slow"])} did. Since 2023, {r["recent"]} of all {len(r["quick"]) + len(r["slow"])} did, mostly by small amounts.</li>
+<li><b>Other ways to read the same MACD</b> also made money from 2019 to 2022: {pct(smooth[B], 0)} for the smoothed signal line above zero and {pct(cross[B], 0)} for the MACD line above its signal line. Since 2023 they made {pct(smooth[C], 0)} and {pct(cross[C], 0)}.</li>
 <li><b>Recovery sizing deepens long losing runs.</b> {run["count"]} trades in a row lost between {when(run["start"], False)} and {when(run["end"], False)}. That cost {run["fixed"]:.2f} BTC per 1 BTC of starting capital at fixed size and {run["recovery"]:.2f} with recovery sizing.</li>
 <li><b>Only days from 29 December 2026 are a real test.</b> The rule was chosen on 28 December 2026, after seeing everything before it.</li>
 <li><b>It is a BTC result.</b> A falling bitcoin price can still leave you with fewer dollars. Liquidation and thin order books are not modeled.</li></ul>
-<h2>What changed on 28 December 2026</h2><p>This page first showed a slow four-hour version. It was withdrawn the same day: at fixed size it lost {abs(h4_end[0]["return_pct"]):.0f}% from 2019 to 2022, and the doubling hid that by turning it into {pct(h4_end[1]["return_pct"], 0)}. A strategy now has to make money at fixed size first. The old journal is kept: <a href="{BASE}h4/nav.csv">days</a>, <a href="{BASE}h4/signals.csv">signals</a>, <a href="{BASE}h4/trades.csv">trades</a>.</p>
+<h2>What changed on 28 December 2026</h2><p>This page first showed a slow four-hour version. It was withdrawn the same day: at fixed size it lost {abs(h4_end[0]["return_pct"]):.0f}% from 2019 to 2022, and the doubling hid that by turning it into {pct(h4_end[1]["return_pct"], 0)}. A strategy now has to make money at fixed size first. For a short time that day it used the smoothed daily signal line, before settling on the MACD line itself. No live account had started. The old journal is kept: <a href="{BASE}h4/nav.csv">days</a>, <a href="{BASE}h4/signals.csv">signals</a>, <a href="{BASE}h4/trades.csv">trades</a>.</p>
 <h2>All trades since 2019, fixed size</h2>{trades_table([t for t in trades if t["account"] == "fixed"])}
 <p class="note">Model book, not a live account. Prices: Binance spot and ETHBTC perpetual through {when(b["through"], False)}, Bitfinex and Coinbase before July 2017. Downloads: <a href="{BASE}trades.csv">trades of all accounts</a>, <a href="{BASE}nav.csv">daily journal</a>, <a href="{BASE}signals.csv">signal log</a>. Research and code: <a href="https://github.com/marcinzieba4-bot/ETH_BTC_RelVol">ETH_BTC_RelVol</a>. Not financial advice.</p>"""
     data = dict(d=[x["date"] for x in equity], f=[float(x["fixed_btc"]) for x in equity], m=[float(x["recovery_btc"]) for x in equity],
@@ -285,7 +290,7 @@ def status(b, equity, trades, signals, nav, revisions):
     week = (f'For the signal to turn {other} within a week, ETH/BTC would have to move to about <b>{level:.4f}</b> now ({pct(away, 0)}) and stay there. ' if level > 0 else "")
     periods = "".join("<tr>" + td(label) + signed(perf["fixed"][k], 2) + signed(perf["recovery"][k], 2) + "</tr>"
                       for label, k in (("Month to date", "mtd"), ("Quarter to date", "qtd"), (f"{year} to date", "ytd"), ("Last 12 months", "last_12m"), ("Since January 2019", "all")))
-    log = "".join("<tr>" + td(r["day"]) + td(f'{float(r["eth_btc"]):.5f}') + td(num(1e4 * float(r["signal_line"]), 2, True)) + td(r["signal"].capitalize(), "l") + td(r["action"], "l w") + "</tr>" for r in reversed(signals[-60:]))
+    log = "".join("<tr>" + td(r["day"]) + td(f'{float(r["eth_btc"]):.5f}') + td(num(1e4 * float(r["macd_line"]), 2, True)) + td(r["signal"].capitalize(), "l") + td(r["action"], "l w") + "</tr>" for r in reversed(signals[-60:]))
     days = "".join("<tr>" + td(r["date"]) + td(r["direction"].capitalize(), "l") + td(f'{float(r["eth_btc"]):.6f}') + td(f'{float(r["fixed_btc"]):.4f}') + signed(float(r["fixed_day_pct"]), 2)
                    + td(f'{r["recovery_size_x"]}×') + td(f'{float(r["recovery_btc"]):.4f}') + signed(float(r["recovery_day_pct"]), 2) + "</tr>" for r in reversed(nav[-90:]))
     recent = [t for t in trades if t["account"] == "fixed" and (t["opened"][:4] == year or t["closed"][:4] in (year, ""))]
@@ -300,7 +305,7 @@ def status(b, equity, trades, signals, nav, revisions):
 {table(("ETH/BTC move", "Price", "Signal turns " + other.lower() + " after"), moves)}
 <h2>Performance</h2>{table(("In BTC, running account from 2019", "Fixed size", "Recovery sizing"), [periods])}
 <div class="panel"><div class="chart sm"><canvas id="ytd"></canvas></div><p class="note">Fixed size in {year}, percent in BTC, daily closes. Days before {began} are a backtest.</p></div>
-<h2>Signal log</h2>{table(("Daily close", "ETH/BTC", "Signal line ×10⁴", "Signal", "Action"), [log], (3, 4), True)}
+<h2>Signal log</h2>{table(("Daily close", "ETH/BTC", "MACD line ×10⁴", "Signal", "Action"), [log], (3, 4), True)}
 <h2>Daily journal of the live accounts</h2>{book}
 <h2>Trades in {year}, fixed size</h2>{trades_table(recent)}
 <p class="note">Model book, not a live account. Accounts are marked a day behind the signal because Binance publishes perpetual prices the next morning. Downloads: <a href="{BASE}trades.csv">all trades</a>, <a href="{BASE}nav.csv">daily journal</a>, <a href="{BASE}signals.csv">signal log</a>, <a href="/data/ethbtctrend.json">JSON</a>. Generated {when(b["generated_at"])}. Not financial advice.</p>"""
