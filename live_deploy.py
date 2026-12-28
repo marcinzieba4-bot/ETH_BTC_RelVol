@@ -7,7 +7,7 @@ The site has no single source repository: every strategy patches the live files.
 shared file is fetched, only this strategy's blocks are replaced, and the upload succeeds
 only if nobody changed the file in between (S3 If-Match). A clash is retried on the new copy.
 
-  Strategies/ETHBTCTrend/   both pages and the journal CSVs
+  Strategies/ETHBTCTrend/   both pages, the journal CSVs, and h4/ with the withdrawn four-hour version's journal
   strategies/index.html     tab, overview card and content block under Crypto Strategies
   index.html, index.txt     Strategy Desk card after the last crypto card
   data/                     strategy_desk.json entry and ethbtctrend.json
@@ -173,15 +173,16 @@ def patch_strategies(html, c):
     k = html.find(f"loadStrategy('{AFTER}',document.querySelector")
     e = div_end(html, html.rfind('<div class="card-hover', 0, k))
     cells = "".join(f'\n        <div><div class="font-serif text-xl font-bold {tone}">{value}</div><div class="text-vr-faint text-xs">{label}</div></div>'
-                    for value, label, tone in ((pct(c["per_year"]), "Per Year in BTC, since Jun 2023", "text-vr-gold"), (f'{c["calmar"]:.2f}', "Return / Max DD", "text-vr-gold"),
-                                               (pct(c["max_dd"], 0), "Max Drawdown", "text-vr-text"), (pct(c["early"], 0), "Earlier test, 2019 – May 2023", "text-vr-text")))
+                    for value, label, tone in ((pct(c["before"]), "In BTC, 2019 – 2022", "text-vr-gold"), (pct(c["after"]), "In BTC, since 2023", "text-vr-gold"),
+                                               (pct(c["max_dd"], 0), "Max Drawdown", "text-vr-text"), (f'{c["correlation"]:.2f}', f'Avg. Correlation, {c["count"]} strategies', "text-vr-text")))
     card = (f'\n    <div class="card-hover cursor-pointer rounded-2xl border border-vr-gold bg-gradient-to-b from-vr-gold/8 to-vr-card p-7 flex flex-col" '
             f'onclick="loadStrategy(\'{ID}\',document.querySelector(\'[data-strategy={ID}]\'))">\n      <div class="font-serif text-2xl font-bold text-vr-text mb-1">{NAME}</div>\n'
             f'      <div class="text-vr-faint text-xs uppercase tracking-wide mb-4">{SUB}</div>\n      <div class="grid grid-cols-2 gap-3 mb-5 flex-1">{cells}\n      </div>\n'
             '      <span class="text-vr-gold text-xs font-semibold">View Strategy &#8594;</span>\n    </div>')
     html = html[:e] + card + html[e:]
-    intro = (f'Holds ETH against BTC when the slow four-hour trend is up and shorts it when the trend is down. The size doubles once after a loss and returns to normal when the account is back at its previous high. '
-             f'Since June 2023: {pct(c["per_year"])} a year in BTC with a {pct(c["max_dd"], 0)} largest drawdown. The same rule from 2019 to May 2023 lost {abs(c["early"]):.0f}%. {c["year"]} so far {pct(c["ytd"])}.')
+    intro = (f'Holds ETH against BTC when the daily MACD signal line is above zero and shorts it when the line is below, always at the same size. '
+             f'In BTC it made {pct(c["before"])} from 2019 to 2022 and {pct(c["after"])} since, with a {pct(c["max_dd"], 0)} largest drawdown. The edge is thin. '
+             f'Its use is as a small part of a portfolio, because it has almost no link to the other strategies. Doubling after a loss is tracked separately as an option. {c["year"]} so far {pct(c["ytd"])}.')
     block = (f'\n// ETHBTCTrend-begin: {NAME} (crypto). Pages: {BASE} (+status/). Rendered by ETH_BTC_RelVol live_refresh.py.\n_CONTENT["{ID}"] = \''
              '<div class="mb-10"><div class="flex items-center gap-2 mb-4"><span class="w-6 h-px bg-vr-gold"></span><span class="text-vr-gold text-xs font-semibold tracking-widest uppercase">Crypto Strategy</span></div>'
              f'<h1 class="font-serif text-4xl md:text-5xl font-bold text-vr-text mb-4">{NAME}</h1><p class="text-vr-muted text-lg max-w-2xl leading-relaxed">{intro} '
@@ -212,6 +213,7 @@ def kind(key):
 def own_files():
     files = {PAGES + p: (SITE / PAGES / p).read_text() for p in ("index.html", "status/index.html")}
     files.update({f"{PAGES}{n}.csv": Path(f"live/{n}.csv").read_text() for n in CSVS})
+    files.update({f"{PAGES}h4/{p.name}": p.read_text() for p in sorted(Path("live/h4").glob("*.csv"))})
     files["data/ethbtctrend.json"] = Path("live/state.json").read_text()
     return files
 

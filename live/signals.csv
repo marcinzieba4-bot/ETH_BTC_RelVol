@@ -1,2 +1,2 @@
-run_at,bar_close,eth_btc,signal_line,signal,book_through,book_position,size_x,entry,target,level_7d,action
-2026-12-28T10:42:05+00:00,2026-12-28T08:00:00+00:00,0.0319,0.000802187,LONG,2026-12-27,LONG,1.0,0.033162,,0.028726,Hold LONG at normal size. No order to place until the signal line crosses zero.
+run_at,day,eth_btc,signal_line,signal,level_tonight,level_7d,action
+2026-12-28T13:08:21+00:00,2026-12-27,0.03204,0.000807587,LONG,-0.016582,0.028907,"LONG ETH/BTC, 0.25 BTC per 1 BTC of capital. The live accounts open it on 29 Dec 2026 at 00:00 UTC. The next daily close cannot realistically turn it."

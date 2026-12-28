@@ -2,14 +2,17 @@
 
   Strategies/ETHBTCTrend/index.html         what it is, how to use it, results, risks
   Strategies/ETHBTCTrend/status/index.html  position, signal, performance, journal
+
+The backtest numbers come from daily.py and portfolio.py. Run those first when the rule changes.
 """
 import csv
 import json
 from datetime import datetime
 from pathlib import Path
+from statistics import fmean, median
 
 NAME, BASE = "ETH/BTC Trend", "/Strategies/ETHBTCTrend/"
-SUB = "Long or short ETH against BTC · slow 4-hour MACD · results in BTC"
+SUB = "Long or short ETH against BTC · daily MACD · results in BTC"
 SITE = Path("live/site")
 MINUS = "−"
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
@@ -114,185 +117,227 @@ def trades_table(trades, tall=True):
     body = []
     for t in reversed(trades):
         net = float(t["net_btc"])
-        body.append("<tr>" + td(t["opened"][:16].replace("T", " ")) + td(t["side"].capitalize(), "l") + td(f'{float(t["size_x"]):.0f}×')
-                    + td(f'{float(t["entry"]):.6f}') + td(t["closed"][:16].replace("T", " ") or "open") + td(f'{float(t["exit"]):.6f}' if t["exit"] else "–")
+        body.append("<tr>" + td(t["opened"]) + td(t["side"].capitalize(), "l") + td(f'{float(t["size_x"]):.0f}×')
+                    + td(f'{float(t["entry"]):.6f}') + td(t["closed"] or "open") + td(f'{float(t["exit"]):.6f}' if t["exit"] else "–")
                     + td(t["why_out"], "l") + td(num(net, 4, True), tone(net)) + "</tr>")
-    return table(("Opened (UTC)", "Side", "Size", "Entry", "Closed (UTC)", "Exit", "Why it closed", "Net, BTC"), body, (1, 6), tall)
+    return table(("Opened (00:00 UTC)", "Side", "Size", "Entry", "Closed", "Exit", "Why it closed", "Net, BTC"), body, (1, 6), tall)
 
 
-def report(b, equity, trades, early, early_curve):
-    s, f, sig, pos = b["stats"], b["fixed_stats"], b["signal"], b["position"]
-    pub, fix = (next(r for r in early if r["rule"] == k) for k in ("published", "fixed"))
-    e = {k: float(v) for k, v in pub.items() if k.endswith(("pct", "calmar", "days"))}
-    ef = {k: float(v) for k, v in fix.items() if k.endswith(("pct", "calmar", "days"))}
-    starts = [r for r in rows("results/high_summary.csv") if r["exit_rule"] == "high" and r["model"] == "double2" and r["cost_bp"] == "3"]
-    by = {r["horizon_months"]: r for r in starts}
-    dear = next(r for r in rows("results/high_full.csv") if (r["fill"], r["exit_rule"], r["cost_bp"], r["model"]) == ("touch", "high", "10", "double2"))
-    wins = 100 * s["wins"] / s["trades"]
+def result(name, *keys):
+    """Rows of results/<name>.csv with numbers as floats, optionally keyed."""
+    out = []
+    for r in rows(f"results/{name}.csv"):
+        out.append({})
+        for k, v in r.items():
+            try:
+                out[-1][k] = float(v)
+            except ValueError:
+                out[-1][k] = v
+    return {tuple(r[k] for k in keys): r for r in out} if keys else out
+
+
+def losing_run(trades):
+    """The longest run of losing fixed-size trades, and what the same dates cost with recovery sizing."""
+    fixed = [t for t in trades if t["rule"] == "fixed"]
+    best, run = [], []
+    for t in fixed:
+        run = [*run, t] if t["pnl"] < 0 else []
+        best = max(best, run, key=len)
+    a, z = best[0]["opened"], best[-1]["closed"]
+    other = sum(t["pnl"] for t in trades if t["rule"] == "recovery" and t["opened"] >= a and t["closed"] and t["closed"] <= z)
+    return dict(count=len(best), start=a, end=z, fixed=-sum(t["pnl"] for t in best), recovery=-other)
+
+
+def study():
+    """Everything the pages quote from the research files."""
+    grid = result("daily_grid")
+    settings = [r for r in grid if r["rule"] == "signal line above zero"]
+    starts = result("daily_starts")
+    middle = {k: median(r[k] for r in starts) for k in starts[0] if k != "start"}
+    correlations = result("portfolio_correlation")
+    return dict(run=losing_run(result("daily_trades")), period=result("daily_periods", "period", "rule"), delay=result("daily_delay", "trade_hour_utc", "rule"), years=result("daily_years"),
+                settings=len(settings), good=sum(r["2019 – 2022"] > 0 for r in settings), named={r["rule"]: r for r in grid if r not in settings},
+                starts=starts, middle=middle, correlations=correlations, average=fmean(r["fixed"] for r in correlations),
+                portfolio=result("portfolio", "start", "portfolio", "money"), h4=result("early_spot", "rule", "end_exclusive"))
+
+
+def down(x):
+    """A drawdown is always a loss, so it needs no color."""
+    return td(pct(x))
+
+
+def report(b, equity, trades, early, r):
+    P, S, now = r["period"], b["stats"], b["signal"]
+    A, B, C = "Jun 2016 – 2018", "2019 – 2022", "2023 – now"
+    before, after = P[B, "fixed"], P[C, "fixed"]
+    s, m, mid = S["fixed"], S["recovery"], r["middle"]
+    starts, run = r["starts"], r["run"]
+    same = {name: row for (name, rule), row in P.items() if rule == "fixed, recovery's average size"}
+    noon, late = r["delay"][12., "fixed"], P[B, "fixed, one day late"]
+    h4_end = r["h4"]["fixed", "2023-01-01"], r["h4"]["double2 with recovery exit", "2023-01-01"]
     tiles = "".join((
-        tile("Per year since June 2023", pct(s["cagr_pct"]), f'{pct(s["return_pct"])} in total, in BTC'),
-        tile("Largest drawdown", pct(s["max_dd_pct"]), "from the previous high, 4-hour closes"),
-        tile("Longest wait for a new high", f'{s["longest_below_high_days"]:.0f} days', f'now {pct(b["stats"]["drawdown_now_pct"])} from the high'),
-        tile("Earlier test, 2019 – May 2023", f'<span class="neg">{pct(e["return_pct"])}</span>', f'drawdown {pct(e["max_dd_pct"])}, spot prices'),
-        tile("Since rules were fixed", f'<span class="{tone(round(b["performance"]["forward"], 1))}">{pct(b["performance"]["forward"])}</span>', f'{b["forward_days"]} days from 18 Dec 2026')))
-    how = f'''<div class="two"><div class="panel"><h3>Direction</h3><ol>
-<li><b>Signal.</b> Take ETH/BTC four-hour spot closes. Compute EMA(72) minus EMA(156), then smooth it with EMA(54). This is a MACD signal line stretched to roughly the pace of the daily one.</li>
-<li><b>Above zero:</b> long ETH/BTC. <b>Below zero:</b> short. The line crosses zero about eight times a year.</li>
-<li><b>Entry.</b> Trade the ETHBTC perpetual at the next four-hour open after the cross. The old position closes and the new one opens at the same time.</li></ol></div>
-<div class="panel"><h3>Size and early exit</h3><ol>
-<li><b>Normal size</b> is 0.25 BTC of ETH/BTC for each 1 BTC of starting capital.</li>
-<li><b>After a loss</b> the next trade is 0.50 BTC. It never goes higher.</li>
-<li><b>Recovery order.</b> While the size is doubled, a take-profit order sits where the account would be back at its previous high after all fees and funding.</li>
-<li><b>When it fills,</b> the whole position closes and reopens at normal size in the same direction. If the signal turns first, the position flips and stays doubled until the high is restored.</li></ol></div></div>'''
-    doubled = pos["size_x"] > 1
-    start_now = (f'The model is at normal size today, so a new account can take the same position: {sig["name"].lower()} 0.25 BTC per 1 BTC of capital.'
-                 if not doubled and pos["direction"] == sig["side"] else
-                 f'Do not copy the doubled position. It exists to win back an old loss that a new account never had. Start {sig["name"].lower()} at normal size, 0.25 BTC per 1 BTC of capital.')
-    use = f'''<ul><li><b>Starting now.</b> {start_now}</li>
-<li><b>Set two alerts:</b> the signal line crossing zero, and the recovery order when one is active. Both are on the <a href="{BASE}status/">status page</a> every day. Between them there is nothing to do.</li>
-<li><b>Plan for the bad case.</b> The largest drawdown was {pct(e["max_dd_pct"], 0)} in the earlier test. If you could not sit through that in BTC terms, use less than 0.25.</li>
-<li><b>Keep the doubling small.</b> Raising the cap to 4× earned more in total but took the drawdown to about {MINUS}23%, for a slightly lower return per unit of drawdown.</li>
-<li><b>No Binance futures?</b> Going long an ETH perpetual and short a BTC perpetual for equal dollars (or the reverse) follows the same ratio. That pays two fees and two funding rates, and was not tested here.</li>
-<li><b>Skip trading it through monthly options.</b> <a href="https://github.com/marcinzieba4-bot/ETH_BTC_RelVol/blob/main/WINGS.md">Call spreads on the same signal</a> lost 29% over 90 monthly expiries.</li></ul>'''
-    stats = []
-    for label, key, digits, kind in (("Return per year", "cagr_pct", 1, "p"), ("Total return", "return_pct", 1, "p"), ("Largest drawdown", "max_dd_pct", 1, "p"),
-                                     ("Return per year ÷ largest drawdown", "calmar", 2, "n"), ("Longest wait for a new high", "longest_below_high_days", 0, "d")):
-        show = dict(p=lambda v, d=digits: pct(v, d), n=lambda v, d=digits: num(v, d), d=lambda v: f"{v:.0f} days")[kind]
-        stats.append(f"<tr>{td(label)}{td('<b>' + show(s[key]) + '</b>')}{td(show(f[key]))}{td('<b>' + show(e[key]) + '</b>')}{td(show(ef[key]))}</tr>")
-    years = sorted(b["months"], key=int)
-    heat = []
-    for y in years:
-        cells, total = [], 1.
-        for m in range(1, 13):
-            v = b["months"][y].get(str(m)) if isinstance(b["months"][y], dict) else None
-            if v is None:
-                cells.append(td("–"))
-                continue
-            total *= 1 + v / 100
-            alpha = min(abs(v) / 12, 1) * .4
-            cells.append(f'<td style="background:rgba({"0,138,23" if v >= 0 else "217,47,48"},{alpha:.2f})">{pct(v)}</td>')
-        heat.append(f"<tr>{td(y)}{''.join(cells)}{td('<b>' + pct(100 * (total - 1)) + '</b>')}</tr>")
-    start_rows = []
-    for m, label in (("36", "3 years"), ("24", "2 years"), ("12", "1 year")):
-        r = by[m]
-        start_rows.append("<tr>" + td(label) + td(r["starts"]) + td(num(float(r["median_calmar"]), 2)) + td(num(float(r["worst_calmar"]), 2))
-                          + td(pct(float(r["worst_dd_pct"]))) + td(f'{r["negative"]} of {r["starts"]}') + "</tr>")
-    body = f'''<h1>{NAME}</h1><p class="lede">Holds ETH against BTC when the slow trend is up and shorts it when the trend is down. After a loss it doubles once, then goes back to normal size as soon as the account is back at its previous high. Everything is measured in BTC, so the result does not depend on whether crypto itself rises. <a href="{BASE}status/">What is on now →</a></p>
+        tile("Before 2023, fixed size", f'<span class="pos">{pct(before["return_pct"])}</span>', "January 2019 to December 2022, in BTC"),
+        tile("Since 2023, fixed size", f'<span class="{tone(round(after["return_pct"], 1))}">{pct(after["return_pct"])}</span>', "January 2023 to 17 December 2026"),
+        tile("Largest drawdown", pct(s["max_dd_pct"]), f'fixed size. {pct(m["max_dd_pct"])} with recovery sizing'),
+        tile("With recovery sizing", pct(m["return_pct"]), f'since 2019, against {pct(s["return_pct"])} at fixed size'),
+        tile("Link to our other strategies", num(r["average"], 2, True), f'average monthly correlation with {len(r["correlations"])} strategies')))
+    how = f"""<div class="two"><div class="panel"><h3>The strategy: one constant size</h3><ol>
+<li><b>Signal.</b> Take daily ETH/BTC closes at 00:00 UTC. Compute EMA(12) minus EMA(26), then smooth it with EMA(9). That is the standard daily MACD signal line.</li>
+<li><b>Above zero:</b> long ETH/BTC. <b>Below zero:</b> short. It turns about eight times a year.</li>
+<li><b>Size.</b> 0.25 BTC of ETH/BTC for each 1 BTC of capital, on every trade, whatever happened before.</li>
+<li><b>Entry.</b> Trade right after the daily close that turned the signal. The old position closes and the new one opens together.</li></ol></div>
+<div class="panel"><h3>Optional: recovery sizing</h3><ol>
+<li><b>After a losing trade</b> the next one is 0.50 BTC. It never goes higher.</li>
+<li><b>Back to normal</b> at the first open after a daily close with the account at its previous high.</li>
+<li><b>What it is for.</b> It shortens the wait to get back to a high. It is a capped martingale and has no edge of its own: it only makes the same signal bigger after a loss.</li>
+<li><b>When to skip it.</b> If this is the only strategy you run. See the portfolio section below.</li></ol></div></div>"""
+    use = f"""<ul><li><b>Starting now.</b> The signal is {now["name"].lower()}. Take 0.25 BTC of {now["name"].lower()} ETH/BTC per 1 BTC of capital set aside for this strategy, at normal size even if a tracked account is doubled.</li>
+<li><b>Be on time.</b> Trading at noon instead of midnight UTC took the 2019 – 2022 result from {pct(before["return_pct"])} to {pct(noon[B])}. A full day late made it {pct(late["return_pct"])}. The <a href="{BASE}status/">status page</a> is updated just after the daily close and shows the closing price that would turn the signal next.</li>
+<li><b>Keep it small and next to other strategies.</b> On its own it has been below its May 2021 high for more than five years. As one of seven equal parts of a portfolio, the longest wait was {r["portfolio"]["2019-01", "with ETH/BTC fixed", "rebalanced"]["longest_wait_months"]:.0f} months.</li>
+<li><b>Do not raise the cap to 4×.</b> It took the drawdown from {pct(P["2019 – now", "recovery"]["max_dd_pct"], 0)} to {pct(P["2019 – now", "recovery, up to 4x"]["max_dd_pct"], 0)}.</li></ul>"""
+    period_rows = []
+    for name in (A, B, C, "2019 – now"):
+        f, g = P[name, "fixed"], P[name, "recovery"]
+        period_rows.append("<tr>" + td(name) + signed(f["return_pct"]) + down(f["max_dd_pct"]) + td(f'{f["longest_wait_days"]:,.0f}')
+                           + signed(g["return_pct"]) + down(g["max_dd_pct"]) + td(f'{g["longest_wait_days"]:,.0f}') + "</tr>")
+    year_rows = ["<tr>" + td(f'{y["year"]:.0f}' + (" from June" if y["year"] == 2016 else " so far" if f'{y["year"]:.0f}' == b["through"][:4] else "")) + signed(y["fixed"]) + signed(y["recovery"]) + "</tr>"
+                 for y in r["years"]]
+    compare = "".join("<tr>" + td(label) + td(show(mid["fixed_" + k])) + td(show(mid["recovery_" + k])) + "</tr>" for label, k, show in (
+        ("Typical longest wait for a new high", "longest_wait_days", lambda v: f"{v:.0f} days"), ("Typical return", "return_pct", pct), ("Typical largest drawdown", "max_dd_pct", pct)))
+    worst = [min(x[f"{k}_max_dd_pct"] for x in starts) for k in ("fixed", "recovery")]
+    lost = [sum(x[f"{k}_return_pct"] < 0 for x in starts) for k in ("fixed", "recovery")]
+    compare += "<tr>" + td("Worst drawdown of any start") + td(pct(worst[0])) + td(pct(worst[1])) + "</tr><tr>" + td("Lost money") + "".join(td(f"{n} of {len(starts)}") for n in lost) + "</tr>"
+    mixes = []
+    for start, label in (("2019-01", "2019"), ("2022-01", "2022")):
+        for name, title in (("others only", "Other strategies only"), ("with ETH/BTC fixed", "plus this one, fixed size"), ("with ETH/BTC recovery", "plus this one, recovery sizing"),
+                            ("ETH/BTC fixed alone", "This one alone, fixed size"), ("ETH/BTC recovery alone", "This one alone, recovery sizing")):
+            x = r["portfolio"][start, name, "rebalanced"]
+            mixes.append("<tr>" + td(f"Since {label}") + td(title, "l") + td(f'{x["strategies"]:.0f}') + down(x["max_dd_pct"]) + td(f'{x["longest_wait_months"]:.0f} months') + "</tr>")
+    links = "".join("<tr>" + td(x["strategy"]) + td(f'{x["months"]:.0f}') + td(num(x["fixed"], 2, True)) + td(num(x["recovery"], 2, True)) + "</tr>" for x in sorted(r["correlations"], key=lambda x: x["fixed"]))
+    moved, still = (r["portfolio"]["2022-01", "with ETH/BTC recovery", k] for k in ("rebalanced", "never moved"))
+    line_above, cross = r["named"]["MACD line above zero"], r["named"]["MACD line above signal line"]
+    body = f"""<h1>{NAME}</h1><p class="lede">Holds ETH against BTC when the daily MACD signal line is above zero and shorts it when the line is below. One constant size. Everything is measured in BTC, so the result does not depend on whether crypto itself rises. <a href="{BASE}status/">What is on now →</a></p>
 <div class="grid">{tiles}</div>
-<div class="panel now"><h3>The short version</h3><p>It has worked since June 2023. From January 2019 to May 2023 the same rule lost {abs(e["return_pct"]):.0f}% and fell {abs(e["max_dd_pct"]):.0f}% from its high. Treat it as a small, tracked position until the live record is longer.</p></div>
+<div class="panel now"><h3>The short version</h3><p>At fixed size it made money both before 2023 and since, but only just: about {S["fixed"]["cagr_pct"]:.0f}% a year since 2019 with a {abs(s["max_dd_pct"]):.0f}% drawdown on the way. Its value is that it moves on its own, unrelated to our other strategies. Treat it as a small part of a portfolio, not as a strategy to run alone.</p></div>
 <h2>How it works</h2>{how}<h2>How to use it</h2>{use}
-<h2>Account since June 2023</h2><div class="panel">{legend(("Published rule", "var(--a)"), ("Same signal, always 0.25 BTC, no recovery order", "var(--cash)"))}<div class="chart"><canvas id="eq"></canvas></div><p class="note">1 BTC starting account, daily closes. Binance ETHBTC perpetual with funding and 3 bp per fill. The gap between the lines is what the doubling and recovery order added.</p></div>
+<h2>Account since 2019</h2><div class="panel">{legend(("Fixed size", "var(--a)"), ("Recovery sizing", "var(--cash)"))}<div class="chart"><canvas id="eq"></canvas></div><p class="note">1 BTC starting account, daily closes, 10 bp per fill. Until May 2023: spot prices with the published ETHUSDT minus BTCUSDT perpetual funding, and an assumed 5% a year in 2019. After that: the ETHBTC perpetual and its own funding.</p></div>
+<h2>Drawdown</h2><div class="panel">{legend(("Fixed size", "var(--a)"), ("Recovery sizing", "var(--cash)"))}<div class="chart sm"><canvas id="dd"></canvas></div><p class="note">Percent below the previous account high. The fixed-size account has been below its May 2021 high ever since.</p></div>
 <h2>When it was long and short</h2><div class="panel">{legend(("Long ETH/BTC", "var(--a)"), ("Short ETH/BTC", "var(--b)"))}<div class="chart sm"><canvas id="ratio"></canvas></div><p class="note">ETH/BTC price, colored by the position held that day.</p></div>
-<h2>Drawdown</h2><div class="panel"><div class="chart sm"><canvas id="dd"></canvas></div><p class="note">Percent below the previous account high.</p></div>
-<h2>Before June 2023</h2><p>The perpetual did not exist yet, so this uses spot prices and charges shorts 5% a year to borrow. The rule was not chosen on this period. It lost {abs(e["return_pct"]):.1f}% over four years and five months, after being well ahead in 2021 and 2022.</p>
-<div class="panel">{legend(("Published rule", "var(--a)"), ("Same signal, always 0.25 BTC, no recovery order", "var(--cash)"))}<div class="chart sm"><canvas id="early"></canvas></div><p class="note">1 BTC starting account, weekly points, January 2019 to May 2023.</p></div>
-<h2>Results in numbers</h2>{table(("In BTC", "Published, since Jun 2023", "Fixed size", "Published, 2019 – May 2023", "Fixed size"), stats)}
-<h2>Monthly returns</h2>{table(("Year", *MONTHS, "Year"), heat)}
-<h2>Does the start date matter?</h2><p>A new account was started every day from June 2023 and run for one, two or three years. Three-year runs never lost money, but they share most of the same history. One-year runs often did.</p>
-{table(("Length", "Accounts", "Median return ÷ drawdown", "Worst", "Worst drawdown", "Lost money"), start_rows)}
+<h2>Results by period</h2>{table(("In BTC", "Fixed size", "Drawdown", "Longest wait, days", "Recovery sizing", "Drawdown", "Longest wait, days"), period_rows)}
+<p class="note">Each period starts with a new 1 BTC account. Study data to 17 December 2026.</p>
+<div class="two"><div>{table(("Year", "Fixed size", "Recovery sizing"), year_rows)}</div><div class="panel"><h3>2016 to 2018</h3>{legend(("Fixed size", "var(--a)"), ("Recovery sizing", "var(--cash)"))}<div class="chart sm"><canvas id="early"></canvas></div><p class="note">Separate 1 BTC account from June 2016, weekly points. One long trade from January to July 2017 made most of the {pct(P[A, "fixed"]["return_pct"], 0)}. ETH was far smaller then, so do not expect it again.</p></div></div>
+<h2>What recovery sizing does</h2><p>A new 1 BTC account was started every month from 2019 to 2024 and run for two years. Recovery sizing got back to a high sooner in {100 * sum(x["recovery_longest_wait_days"] < x["fixed_longest_wait_days"] for x in starts) / len(starts):.0f}% of them and never took longer. The price is a much deeper worst case.</p>
+{table((f"{len(starts)} two-year accounts", "Fixed size", "Recovery sizing"), [compare])}
+<p>Part of the extra return is simply a bigger position: recovery sizing held {P["2019 – now", "recovery"]["avg_size_x"]:.1f}× on average since 2019. Holding that size all the time would have made {pct(same["2019 – now"]["return_pct"])} with a {pct(same["2019 – now"]["max_dd_pct"], 0)} drawdown, so the timing helped after 2019. From 2016 to 2018 it hurt: {pct(P[A, "recovery"]["return_pct"], 0)} against {pct(same[A]["return_pct"], 0)}.</p>
+<h2>Next to our other strategies</h2><p>This strategy has almost no link to the others we publish. That is what makes a bad stretch here bearable, with or without the doubling. The combined portfolio was never below its high for long, while this strategy alone waited for years.</p>
+{table(("Window", "Equal parts, evened out monthly", "Parts", "Largest drawdown", "Longest wait"), mixes, (1,))}
+<ul><li><b>In a portfolio the doubling hardly shows.</b> The worst month with recovery sizing cost {abs(r["portfolio"]["2019-01", "ETH/BTC recovery alone", "rebalanced"]["worst_month_effect_pct"]):.1f}% of this strategy’s capital, but {abs(moved["worst_month_effect_pct"]):.1f}% of an eleven-part portfolio.</li>
+<li><b>Moving money between strategies did more than doubling.</b> Since 2022, evening out the parts every month kept the drawdown at {pct(moved["max_dd_pct"])}. Leaving the money where it was gave {pct(still["max_dd_pct"])}, for a higher return because two crypto strategies grew very large.</li>
+<li><b>Read the size of these numbers with care.</b> The other series are published backtests, most of them chosen with hindsight. The low correlation is the useful part.</li></ul>
+{table(("Monthly correlation with", "Months", "Fixed size", "Recovery sizing"), [links])}
 <h2>What to keep in mind</h2><ul>
-<li><b>Two trends made almost all the profit.</b> The best two of {s["trends"]} earned {num(s["top_two_trends_btc"], 3)} BTC. All the others together earned {num(s["rest_btc"], 3)}. Missing one good entry can cost a year.</li>
-<li><b>Most trades lose.</b> {wins:.0f}% of closed trades made money.</li>
-<li><b>The doubling is a capped martingale.</b> It shortens recoveries when a trend follows and deepens losses when it does not. The recovery order also cuts winning trends back to normal size.</li>
-<li><b>The rule was chosen after seeing 2023 – 2026.</b> It was picked from dozens of variants on 18 December 2026. Only the days since then are a real test.</li>
-<li><b>Costs are modest.</b> At 10 bp per fill instead of 3, the total to 17 December falls from +32.6% to {pct(float(dear["return_pct"]))}. Liquidation, order queues and thin books are not modeled.</li>
-<li><b>It is a BTC result.</b> A falling bitcoin price can still leave you with fewer dollars.</li></ul>
-<h2>All trades</h2>{trades_table(trades)}
-<p class="note">Model book, not a live account. Prices: Binance spot and ETHBTC perpetual through {when(b["through"], False)}. Downloads: <a href="{BASE}trades.csv">trades</a>, <a href="{BASE}nav.csv">daily journal</a>, <a href="{BASE}signals.csv">signal log</a>. Research and code: <a href="https://github.com/marcinzieba4-bot/ETH_BTC_RelVol">ETH_BTC_RelVol</a>. Not financial advice.</p>'''
-    peak, dd = 1., []
-    for r in equity:
-        v = float(r["equity_btc"])
-        peak = max(peak, v)
-        dd.append(round(100 * (v / peak - 1), 2))
-    data = dict(d=[r["date"] for r in equity], e=[float(r["equity_btc"]) for r in equity], f=[float(r["fixed_btc"]) for r in equity],
-                x=[float(r["eth_btc"]) for r in equity], s=[int(r["side"]) for r in equity], dd=dd,
-                ed=[r["date"] for r in early_curve], ee=[float(r["equity_btc"]) for r in early_curve], ef=[float(r["fixed_btc"]) for r in early_curve])
-    script = f"const D={json.dumps(data, separators=(',', ':'))};" + '''
+<li><b>The profit is thin.</b> The best two trends since 2019 earned {num(s["top_two_btc"], 2)} BTC. All the others together lost {num(abs(s["rest_btc"]), 2)}. {100 * s["wins"] / s["trades"]:.0f}% of trades made money.</li>
+<li><b>It depends on the exact setting.</b> Of {r["settings"]} nearby MACD settings, {r["good"]} made money at fixed size from 2019 to 2022. The standard one is among them. Slower ones mostly lost.</li>
+<li><b>Other ways to read the same MACD did better before 2023,</b> which is mildly reassuring: {pct(line_above[B], 0)} for the MACD line above zero and {pct(cross[B], 0)} for the MACD line above its signal line. The second one has lost {abs(cross[C]):.0f}% since 2023. They were checked afterwards, so they are not a reason to switch.</li>
+<li><b>Recovery sizing deepens long losing runs.</b> {run["count"]} trades in a row lost between {when(run["start"], False)} and {when(run["end"], False)}. That cost {run["fixed"]:.2f} BTC per 1 BTC of starting capital at fixed size and {run["recovery"]:.2f} with recovery sizing.</li>
+<li><b>Only days from 29 December 2026 are a real test.</b> The rule was chosen on 28 December 2026, after seeing everything before it.</li>
+<li><b>It is a BTC result.</b> A falling bitcoin price can still leave you with fewer dollars. Liquidation and thin order books are not modeled.</li></ul>
+<h2>What changed on 28 December 2026</h2><p>This page first showed a slow four-hour version. It was withdrawn the same day: at fixed size it lost {abs(h4_end[0]["return_pct"]):.0f}% from 2019 to 2022, and the doubling hid that by turning it into {pct(h4_end[1]["return_pct"], 0)}. A strategy now has to make money at fixed size first. The old journal is kept: <a href="{BASE}h4/nav.csv">days</a>, <a href="{BASE}h4/signals.csv">signals</a>, <a href="{BASE}h4/trades.csv">trades</a>.</p>
+<h2>All trades since 2019, fixed size</h2>{trades_table([t for t in trades if t["account"] == "fixed"])}
+<p class="note">Model book, not a live account. Prices: Binance spot and ETHBTC perpetual through {when(b["through"], False)}, Bitfinex and Coinbase before July 2017. Downloads: <a href="{BASE}trades.csv">trades of all accounts</a>, <a href="{BASE}nav.csv">daily journal</a>, <a href="{BASE}signals.csv">signal log</a>. Research and code: <a href="https://github.com/marcinzieba4-bot/ETH_BTC_RelVol">ETH_BTC_RelVol</a>. Not financial advice.</p>"""
+    data = dict(d=[x["date"] for x in equity], f=[float(x["fixed_btc"]) for x in equity], m=[float(x["recovery_btc"]) for x in equity],
+                x=[float(x["eth_btc"]) for x in equity], s=[int(x["side"]) for x in equity],
+                ed=[x["date"] for x in early], ef=[float(x["fixed_btc"]) for x in early], em=[float(x["recovery_btc"]) for x in early])
+    for source, target in (("f", "df"), ("m", "dm")):
+        peak, data[target] = 1., []
+        for v in data[source]:
+            peak = max(peak, v)
+            data[target].append(round(100 * (v / peak - 1), 2))
+    script = f"const D={json.dumps(data, separators=(',', ':'))};" + """
 const A=css('--a'),B=css('--b'),G=css('--cash'),btc=v=>v.toFixed(2)+' BTC',pc=v=>(v<0?'\\u2212':'')+Math.abs(v).toFixed(1)+'%';
-line('eq',D.d,[{label:'Published rule',data:D.e,borderColor:A},{label:'Fixed size',data:D.f,borderColor:G,borderWidth:1.5}],btc);
-line('ratio',D.d,[{label:'ETH/BTC',data:D.x,borderColor:A,segment:{borderColor:c=>D.s[c.p1DataIndex]>0?A:B}}],v=>v.toFixed(3),{tip:c=>'ETH/BTC '+c.parsed.y.toFixed(5)+(D.s[c.dataIndex]>0?' · long':' · short')});
-line('dd',D.d,[{label:'Below the high',data:D.dd,borderColor:A,fill:'origin',backgroundColor:'rgba(37,125,224,.10)'}],pc);
-line('early',D.ed,[{label:'Published rule',data:D.ee,borderColor:A},{label:'Fixed size',data:D.ef,borderColor:G,borderWidth:1.5}],btc);'''
+const two=(f,m)=>[{label:'Fixed size',data:f,borderColor:A},{label:'Recovery sizing',data:m,borderColor:G,borderWidth:1.5}];
+line('eq',D.d,two(D.f,D.m),btc);line('dd',D.d,two(D.df,D.dm),pc);line('early',D.ed,two(D.ef,D.em),btc);
+line('ratio',D.d,[{label:'ETH/BTC',data:D.x,borderColor:A,segment:{borderColor:c=>D.s[c.p1DataIndex]>0?A:B}}],v=>v.toFixed(3),{tip:c=>'ETH/BTC '+c.parsed.y.toFixed(5)+(D.s[c.dataIndex]>0?' · long':' · short')});"""
     return page(NAME, "", body, script)
 
 
 def status(b, equity, trades, signals, nav, revisions):
-    p, sig, perf, fx = b["position"], b["signal"], b["performance"], b["fixed_performance"]
-    year = b["through"][:4]
-    side = {1: "LONG", -1: "SHORT", 0: "FLAT"}[p["direction"]]
-    size = "double size" if p["size_x"] > 1 else "normal size"
+    sig, perf, live = b["signal"], b["performance"], b["live"]
+    year, began = b["through"][:4], when(b["live_start"], False)
+    other = "SHORT" if sig["side"] > 0 else "LONG"
+    if live:
+        f, m = live["fixed"], live["recovery"]
+        live_tiles = tuple(tile(f"{name}, live", f'<span class="{tone(round(x["return_pct"], 1))}">{pct(x["return_pct"], 2)}</span>',
+                                f'{x["days"]} days since {began}, {x["size_x"]}× size') for name, x in (("Fixed size", f), ("Recovery sizing", m)))
+        positions = "".join("<tr>" + td(name) + td(f'{"Long" if x["direction"] > 0 else "Short"} {x["notional_btc"]:.2f} BTC', "l") + td(when(x["opened"], False)) + td(f'{x["entry"]:.6f}') + td(f'{x["mark"]:.6f}')
+                            + td(num(x["open_pnl_btc"], 4, True), tone(x["open_pnl_btc"])) + td(f'{x["equity_btc"]:.4f}') + td(f'{x["restore"]:.5f}' if x["restore"] else "–") + "</tr>" for name, x in (("Fixed size", f), ("Recovery sizing", m)))
+        accounts = (table(("Account", "Position", "Opened", "Entry", "Mark", "Open P&amp;L, BTC", "Account, BTC", "Back at its high at"), [positions], (1,))
+                    + f'<p class="note">Each account started with 1 BTC on {began}. The last column is the ETH/BTC daily close that would put a losing account back at its previous high.</p>')
+    else:
+        live_tiles = (tile("Live accounts", "Starting", f"{began}, 00:00 UTC, 1 BTC each"),)
+        accounts = f"<p>Two fresh 1 BTC accounts, one at fixed size and one with recovery sizing, open {sig['name'].lower()} at normal size on {began} at 00:00 UTC. Their first day appears here once Binance publishes that day’s perpetual prices.</p>"
     tiles = "".join((
         tile("Signal", pill(sig["name"]), f'since {when(sig["since"], False)}, line is {"rising" if sig["rising"] else "falling"}'),
-        tile("Model position", pill(side, f' · {p["size_x"]:.0f}×'), f'{p["eth"]:.2f} ETH ({p["notional_btc"]:.2f} BTC) per 1 BTC, {size}' if p["direction"] else "no position"),
-        tile("Recovery order", f'{p["target"]:.6f}' if p["target"] else "none", f'restores the {p["recovery_high"]:.4f} BTC high' if p["target"] else "account is not recovering a loss"),
-        tile("Since 18 Dec 2026", f'<span class="{tone(round(perf["forward"], 1))}">{pct(perf["forward"])}</span>', f'{b["forward_days"]} days since the rules were fixed'),
-        tile(f"{year} so far", f'<span class="{tone(round(perf["ytd"], 1))}">{pct(perf["ytd"])}</span>', f'in BTC, model account {b["equity_btc"]:.4f} BTC')))
-    other = "SHORT" if sig["side"] > 0 else "LONG"
-    moves = []
-    for m in sig["moves"]:
-        moves.append("<tr>" + td(pct(m["move_pct"], 0)) + td(f'{m["price"]:.5f}') + td(f'about {m["days"]:.0f} days' if m["days"] else "not within 60 days") + "</tr>")
+        tile("Size", "0.25 BTC", "of ETH/BTC per 1 BTC of capital"), *live_tiles,
+        tile(f"{year} so far", f'<span class="{tone(round(perf["fixed"]["ytd"], 1))}">{pct(perf["fixed"]["ytd"])}</span>', "backtest at fixed size, in BTC")))
+    moves = ["<tr>" + td(pct(m["move_pct"], 0)) + td(f'{m["price"]:.5f}') + td(f'{m["days"]} days' if m["days"] and m["days"] > 1 else "1 day" if m["days"] else "not within 60 days") + "</tr>" for m in sig["moves"]]
     level, away = sig["level_7d"], 100 * (sig["level_7d"] / sig["eth_btc"] - 1)
-    week = (f'For the signal to turn {other} within a week, ETH/BTC would have to move to about <b>{level:.4f}</b> now ({pct(away, 0)}) and stay there. '
-            if level > 0 else "")
-    position = "<tr>" + (td(f'{side.capitalize()} ETH/BTC') + td(when(p["opened"])) + td(f'{p["entry"]:.6f}') + td(f'{p["mark"]:.6f}') + td(f'{p["size_x"]:.0f}×')
-                         + td(num(p["open_pnl_btc"], 4, True), tone(p["open_pnl_btc"])) if p["direction"] else td("Flat") + td("–") * 5) + "</tr>"
-    periods = "".join("<tr>" + td(label) + "<td class='%s'><b>%s</b></td>" % (tone(round(perf[k], 2)), pct(perf[k], 2)) + signed(fx[k], 2) + "</tr>"
-                      for label, k in (("Month to date", "mtd"), ("Quarter to date", "qtd"), (f"{year} to date", "ytd"), ("Last 12 months", "last_12m"),
-                                       ("Since rules were fixed, 18 Dec 2026", "forward"), ("Since June 2023", "all")))
-    log = "".join("<tr>" + td(r["bar_close"][:16].replace("T", " ")) + td(f'{float(r["eth_btc"]):.5f}') + td(num(1e4 * float(r["signal_line"]), 2, True)) + td(r["signal"].capitalize(), "l")
-                  + td(f'{r["book_position"].capitalize()} {float(r["size_x"]):.0f}×', "l") + td(r["target"] or "–") + td(r["action"], "l w") + "</tr>" for r in reversed(signals[-60:]))
-    days = "".join("<tr>" + td(r["date"]) + td(f'{r["direction"].capitalize()} {float(r["size_x"]):.0f}×', "l") + td(f'{float(r["eth_btc"]):.6f}') + td(f'{float(r["equity_btc"]):.4f}')
-                   + signed(float(r["day_pct"]), 2) + signed(float(r["forward_pct"]), 2) + "</tr>" for r in reversed(nav[-90:]))
-    recent = [t for t in trades if t["opened"][:4] == year or t["closed"][:4] in (year, "")]
+    week = (f'For the signal to turn {other} within a week, ETH/BTC would have to move to about <b>{level:.4f}</b> now ({pct(away, 0)}) and stay there. ' if level > 0 else "")
+    periods = "".join("<tr>" + td(label) + signed(perf["fixed"][k], 2) + signed(perf["recovery"][k], 2) + "</tr>"
+                      for label, k in (("Month to date", "mtd"), ("Quarter to date", "qtd"), (f"{year} to date", "ytd"), ("Last 12 months", "last_12m"), ("Since January 2019", "all")))
+    log = "".join("<tr>" + td(r["day"]) + td(f'{float(r["eth_btc"]):.5f}') + td(num(1e4 * float(r["signal_line"]), 2, True)) + td(r["signal"].capitalize(), "l") + td(r["action"], "l w") + "</tr>" for r in reversed(signals[-60:]))
+    days = "".join("<tr>" + td(r["date"]) + td(r["direction"].capitalize(), "l") + td(f'{float(r["eth_btc"]):.6f}') + td(f'{float(r["fixed_btc"]):.4f}') + signed(float(r["fixed_day_pct"]), 2)
+                   + td(f'{r["recovery_size_x"]}×') + td(f'{float(r["recovery_btc"]):.4f}') + signed(float(r["recovery_day_pct"]), 2) + "</tr>" for r in reversed(nav[-90:]))
+    recent = [t for t in trades if t["account"] == "fixed" and (t["opened"][:4] == year or t["closed"][:4] in (year, ""))]
     est = f'Funding since {when(b["estimated_funding_from"], False)} is estimated from Binance’s premium index and replaced with official rates after month end. ' if b["estimated_funding_from"] else ""
-    revised = f'{len(revisions)} recorded days were later revised, mostly for official funding. See the <a href="{BASE}revisions.csv">revision list</a>. ' if revisions else "No recorded day has been revised. "
-    body = f'''<h1>{NAME} — what is on now</h1><p class="lede">Signal read at the {when(sig["bar_close"])} close, ETH/BTC {sig["eth_btc"]:.5f}. Model book marked through {when(b["through"], False)}. Updated once a day.</p>
+    revised = f'{len(revisions)} recorded values were later revised, mostly for official funding. See the <a href="{BASE}revisions.csv">revision list</a>. ' if revisions else ""
+    book = (f'<p class="note">Each day is written once and kept. {revised}{est}</p>' + table(("Day", "Position", "ETH/BTC", "Fixed, BTC", "Day", "Recovery size", "Recovery, BTC", "Day"), [days], (1,), True)
+            if nav else f"<p>The first line is written after {began}.</p>")
+    body = f"""<h1>{NAME} — what is on now</h1><p class="lede">Signal read at the end of {when(sig["day"], False)}, UTC, ETH/BTC {sig["eth_btc"]:.5f}. Accounts marked through {when(b["through"], False)}. Updated once a day, just after the 00:00 UTC close.</p>
 <div class="panel now"><h3>What to do</h3><p>{b["action"]}</p></div><div class="grid">{tiles}</div>
-<h2>Open position</h2>{table(("Position", "Opened", "Entry", "Mark", "Size", "Open P&amp;L, BTC"), [position])}
-<h2>What would turn the signal</h2><p>{week}The signal is slow on purpose. This is how long it would take if ETH/BTC jumped to each level now and stayed there.</p>
+<h2>Live accounts</h2>{accounts}
+<h2>What would turn the signal</h2><p>{week}This is how many daily closes it would take if ETH/BTC jumped to each level now and stayed there.</p>
 {table(("ETH/BTC move", "Price", "Signal turns " + other.lower() + " after"), moves)}
-<h2>Performance</h2>{table(("In BTC", "Published rule", "Fixed size, no recovery order"), [periods])}
-<div class="panel"><div class="chart sm"><canvas id="ytd"></canvas></div><p class="note">Model account in {year}, percent in BTC, daily closes.</p></div>
-<h2>Signal log</h2>{table(("Bar close (UTC)", "ETH/BTC", "Signal line ×10⁴", "Signal", "Book", "Order", "Action"), [log], (3, 4, 6), True)}
-<h2>Daily journal</h2><p class="note">Each day is written once and kept. Days up to 27 December 2026 were filled in when the page was published. {revised}{est}</p>
-{table(("Day", "Position", "ETH/BTC", "Account, BTC", "Day", "Since 18 Dec"), [days], (1,), True)}
-<h2>Trades in {year}</h2>{trades_table(recent)}
-<p class="note">Model book, not a live account. Downloads: <a href="{BASE}trades.csv">all trades</a>, <a href="{BASE}nav.csv">daily journal</a>, <a href="{BASE}signals.csv">signal log</a>, <a href="/data/ethbtctrend.json">JSON</a>. Generated {when(b["generated_at"])}. Not financial advice.</p>'''
-    before = [float(r["equity_btc"]) for r in equity if r["date"][:4] < year][-1]
+<h2>Performance</h2>{table(("In BTC, running account from 2019", "Fixed size", "Recovery sizing"), [periods])}
+<div class="panel"><div class="chart sm"><canvas id="ytd"></canvas></div><p class="note">Fixed size in {year}, percent in BTC, daily closes. Days before {began} are a backtest.</p></div>
+<h2>Signal log</h2>{table(("Daily close", "ETH/BTC", "Signal line ×10⁴", "Signal", "Action"), [log], (3, 4), True)}
+<h2>Daily journal of the live accounts</h2>{book}
+<h2>Trades in {year}, fixed size</h2>{trades_table(recent)}
+<p class="note">Model book, not a live account. Accounts are marked a day behind the signal because Binance publishes perpetual prices the next morning. Downloads: <a href="{BASE}trades.csv">all trades</a>, <a href="{BASE}nav.csv">daily journal</a>, <a href="{BASE}signals.csv">signal log</a>, <a href="/data/ethbtctrend.json">JSON</a>. Generated {when(b["generated_at"])}. Not financial advice.</p>"""
+    before = [float(r["fixed_btc"]) for r in equity if r["date"][:4] < year][-1]
     part = [r for r in equity if r["date"][:4] == year]
-    data = dict(d=[r["date"] for r in part], v=[round(100 * (float(r["equity_btc"]) / before - 1), 3) for r in part])
-    script = f"const D={json.dumps(data, separators=(',', ':'))};" + '''
-line('ytd',D.d,[{label:'Model account',data:D.v,borderColor:css('--a')}],v=>(v<0?'\\u2212':'')+Math.abs(v).toFixed(1)+'%');'''
+    data = dict(d=[r["date"] for r in part], v=[round(100 * (float(r["fixed_btc"]) / before - 1), 3) for r in part])
+    script = f"const D={json.dumps(data, separators=(',', ':'))};" + """
+line('ytd',D.d,[{label:'Fixed size',data:D.v,borderColor:css('--a')}],v=>(v<0?'\\u2212':'')+Math.abs(v).toFixed(1)+'%');"""
     return page(f"{NAME} — what is on now", "status/", body, script)
 
 
-def card(b, early):
+def card(b, r):
     """Numbers and text for the front page, the strategies page and the desk feed."""
-    p, sig, perf = b["position"], b["signal"], b["performance"]
-    side = {1: "Long", -1: "Short", 0: "Flat"}[p["direction"]]
-    if p["direction"] != sig["side"]:
-        text = f'Signal turned {sig["name"]} · book still {side.lower()}, flips at the next 4-hour open'
-    else:
-        text = f'{side} ETH/BTC {p["size_x"]:.0f}× from {p["entry"]:.5f} · now {sig["eth_btc"]:.5f}'
-        text += f' · recovery exit {p["target"]:.5f}' if p["target"] else " · normal size"
-        if sig["level_7d"] > 0:
-            text += " · turns {} after a week {} {:.4f}".format(*(("short", "below") if sig["side"] > 0 else ("long", "above")), sig["level_7d"])
-    e = next(r for r in early if r["rule"] == "published")
-    return dict(ytd=perf["ytd"], year=b["through"][:4], signal=text, as_of=sig["bar_close"], marked=b["through"],
-                note=f'In BTC · MTD {pct(perf["mtd"])} · since 18 Dec {pct(perf["forward"])} · marked {b["through"]} · ',
-                per_year=b["stats"]["cagr_pct"], calmar=b["stats"]["calmar"], max_dd=b["stats"]["max_dd_pct"], early=float(e["return_pct"]))
+    sig, perf, live = b["signal"], b["performance"]["fixed"], b["live"]
+    text = f'{sig["name"].capitalize()} ETH/BTC since {when(sig["since"], False)[:-5]} · now {sig["eth_btc"]:.5f}'
+    if sig["turned"]:
+        text = f'Turned {sig["name"]} at the {when(sig["day"], False)[:-5]} close · now {sig["eth_btc"]:.5f}'
+    if sig["level_7d"] > 0:
+        text += " · turns {} after a week {} {:.4f}".format(*(("short", "below") if sig["side"] > 0 else ("long", "above")), sig["level_7d"])
+    began = when(b["live_start"], False)[:-5]
+    forward = f'live since {began} {pct(live["fixed"]["return_pct"], 2)}' if live else f"live from {began}"
+    return dict(ytd=perf["ytd"], year=b["through"][:4], signal=text, as_of=sig["day"], marked=b["through"],
+                note=f'In BTC, fixed size · MTD {pct(perf["mtd"])} · {forward} · marked {b["through"]} · ',
+                before=r["period"]["2019 – 2022", "fixed"]["return_pct"], after=r["period"]["2023 – now", "fixed"]["return_pct"],
+                max_dd=b["stats"]["fixed"]["max_dd_pct"], correlation=r["average"], count=len(r["correlations"]))
 
 
 def main():
     live = Path("live")
     b = json.loads((live / "state.json").read_text())
     equity, trades, signals, nav, revisions = (rows(live / f"{n}.csv") for n in ("equity", "trades", "signals", "nav", "revisions"))
-    early, curve = rows("results/early_spot.csv"), rows("results/early_equity.csv")
+    r = study()
     root = SITE / "Strategies/ETHBTCTrend"
     (root / "status").mkdir(parents=True, exist_ok=True)
-    (root / "index.html").write_text(report(b, equity, trades, early, curve))
+    (root / "index.html").write_text(report(b, equity, trades, rows("results/daily_early_equity.csv"), r))
     (root / "status/index.html").write_text(status(b, equity, trades, signals, nav, revisions))
-    (SITE / "card.json").write_text(json.dumps(card(b, early), indent=1, ensure_ascii=False) + "\n")
+    (SITE / "card.json").write_text(json.dumps(card(b, r), indent=1, ensure_ascii=False) + "\n")
     return b
 
 

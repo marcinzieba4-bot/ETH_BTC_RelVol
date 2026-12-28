@@ -2,15 +2,15 @@
 
 ## Published strategy: ETH/BTC Trend
 
-**[Strategy page](https://zembihf.xyz/Strategies/ETHBTCTrend/)** · **[What is on now](https://zembihf.xyz/Strategies/ETHBTCTrend/status/)** · Long ETH/BTC while the slow four-hour MACD signal line (72, 156, 54) is above zero, short while it is below. Position 0.25 BTC per 1 BTC of capital, doubled once after a loss until the previous equity high is restored. From June 2023 to 27 December 2026 it made 8.4% a year in BTC with a 16.7% drawdown. From 2019 to May 2023 the same rule on spot prices lost 5.0% with a 32.4% drawdown. The rule was fixed on 18 December 2026, so only later days test it. The book is a model, not an account.
+**[Strategy page](https://zembihf.xyz/Strategies/ETHBTCTrend/)** · **[What is on now](https://zembihf.xyz/Strategies/ETHBTCTrend/status/)** · **[Study](DAILY.md)** · Long ETH/BTC while the daily MACD signal line (12, 26, 9) is above zero, short while it is below, always 0.25 BTC per 1 BTC of capital. In BTC it made 7.3% from 2019 to 2022 and 2.1% from 2023 to 17 December 2026, with a 28.9% largest drawdown. The edge is thin, and its use is as an uncorrelated part of a portfolio. Doubling once after a loss is tracked as an option. It shortens recovery and deepens the worst drawdown. Two fresh model accounts start on 29 December 2026, the first day nobody had seen when the rule was chosen. The slow four-hour version shown earlier was withdrawn because it lost money at fixed size before 2023. Its journal is in [live/h4](live/h4).
 
-A daily job at 12:17 UTC runs one command, then commits `live/`:
+A daily job just after the 00:00 UTC close runs one command, then commits `live/`:
 
 ```bash
 python live_refresh.py
 ```
 
-It downloads new Binance days, updates the model book and [journal](live/nav.csv), logs the [signal](live/signals.csv), rebuilds both pages and patches the Strategy Desk, the strategies page and the desk feed on the site. Recorded days are never rewritten. Funding is estimated from the premium index until Binance publishes the month, and any change to a recorded day goes to [revisions.csv](live/revisions.csv). `python live_refresh.py --local` skips the site, and `python live_deploy.py --dry-run` writes the patched site files to `live/patched/`. Uploading needs `boto3`, `AWS_Key` and `AWS_Pass`.
+It downloads new Binance days, updates both accounts and the [journal](live/nav.csv), logs the [signal](live/signals.csv), rebuilds both pages and patches the Strategy Desk, the strategies page and the desk feed on the site. The signal is current to the last daily close. The accounts are marked a day later, because Binance publishes perpetual prices the next morning. Recorded days are never rewritten. Funding is estimated from the premium index until Binance publishes the month, and any change to a recorded day goes to [revisions.csv](live/revisions.csv). `python live_refresh.py --local` skips the site, and `python live_deploy.py --dry-run` writes the patched site files to `live/patched/`. Uploading needs `boto3`, `AWS_Key` and `AWS_Pass`.
 
 ## Monthly call spreads over the full history
 
