@@ -95,6 +95,14 @@ class Site(unittest.TestCase):
         self.assertEqual(new.count("Short ETH/BTC 2×"), 2)
         self.assertEqual(new.count("Long ETH/BTC 1×"), once.count("Long ETH/BTC 1×") - 2)
 
+    def test_count_ignores_cards_that_are_not_systematic(self):
+        mixed = home((deploy.AFTER, "defensivebook", "paper")).replace("Three systematic strategies", "Two systematic strategies and one paper strategy")
+        once = deploy.patch_home(mixed, CARD)
+        self.assertEqual(once.count("Three systematic strategies and one paper strategy"), 2)
+        self.assertEqual(deploy.patch_home(once, CARD | dict(ytd=5)).count("Three systematic strategies and one paper strategy"), 2)
+        text = '1:["$","p",null,{"children":"Five systematic strategies"}]\n2:["$","div",null,{"className":"' + deploy.GRID + '","children":[]}]\n'
+        self.assertIn('"Three systematic strategies and one paper strategy', deploy.patch_home_text(text, once))
+
     def test_navigation_payload_gets_the_same_desk(self):
         html = deploy.patch_home(home(), CARD)
         old = '1:["$","p",null,{"children":"Five systematic strategies"}]\n2:["$","div",null,{"className":"' + deploy.GRID + '","children":[["$","a",null,{}]]}]\n'

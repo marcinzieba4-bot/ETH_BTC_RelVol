@@ -33,6 +33,7 @@ PAGES = "Strategies/ETHBTCTrend/"
 CSVS = ("trades", "nav", "signals", "revisions")
 WORDS = "Zero One Two Three Four Five Six Seven Eight Nine Ten Eleven Twelve Thirteen Fourteen Fifteen".split()
 COUNT = re.compile(r"(\w+) systematic strategies")
+HEADLINE = r'"(\w+ systematic strategies[^"\\]*)"'
 CARD = "rounded-2xl border border-vr-border bg-vr-card p-7 flex flex-col"
 GRID = "grid grid-cols-1 md:grid-cols-2 gap-5"
 
@@ -127,14 +128,15 @@ def place(text, needle, opening, end, new, comma):
 
 
 def patch_home(html, c):
-    card, q = tree(c), '\\"'
+    card, q, first = tree(c), '\\"', f"sd-sigdot-{ID}" not in html
     html = place(html, lambda i: f'id="sd-sigdot-{i}"', f'<div class="{CARD}">', div_end, to_html(card), "")
     opening = f'[{q}${q},{q}div{q},null,{{{q}className{q}:{q}{CARD}{q}'
     html = place(html, lambda i: f"sd-sigdot-{i}{q}", opening, lambda s, a: bracket_end(s, a, q), payload(card, q), ",")
-    cards = html.count(' id="sd-pfval-')
-    if html.count(f"sd-pfval-{ID}") != 2 or html.count("sd-pfval-") != 2 * cards or len(COUNT.findall(html)) != 2:
+    words = COUNT.findall(html)
+    if html.count(f"sd-pfval-{ID}") != 2 or html.count("sd-pfval-") != 2 * html.count(' id="sd-pfval-') or len(words) != 2:
         raise ValueError("Unexpected front page structure")
-    return COUNT.sub(f"{WORDS[cards]} systematic strategies", html)
+    # The desk also holds cards that are not systematic, so add one for this card and never recount.
+    return COUNT.sub(f"{WORDS[WORDS.index(words[0]) + 1]} systematic strategies", html) if first else html
 
 
 def desk_grid(text, quote):
@@ -152,9 +154,10 @@ def patch_home_text(text, html):
     json.loads(grid)
     a, e = desk_grid(text, '"')
     text = text[:a] + grid + text[e:]
-    if len(COUNT.findall(text)) != 1:
-        raise ValueError("Unexpected index.txt headline")
-    return COUNT.sub(COUNT.search(html).group(0), text)
+    new, old = re.findall(HEADLINE.replace('"', r'\\"'), html), re.findall(HEADLINE, text)
+    if len(new) != 1 or len(old) != 1:
+        raise ValueError("Unexpected desk headline")
+    return text.replace(old[0], new[0])
 
 
 # ---------------------------------------------------------------- strategies page
