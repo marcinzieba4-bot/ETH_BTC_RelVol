@@ -116,7 +116,7 @@ def metrics(trades, path):
     done = [t for t in trades if t["closed"]]
     cagr = 100 * (last ** (1 / years) - 1) if last > 0 else -100.
     return dict(return_pct=100 * (last - 1), cagr_pct=cagr, max_dd_pct=100 * dd, calmar=cagr / -(100 * dd) if dd else 0.,
-                sharpe=fmean(moves) / stdev(moves) * sqrt(365.25), longest_wait_days=wait, high=high, high_day=at.isoformat(),
+                sharpe=fmean(moves) / stdev(moves) * sqrt(365.25) if len(moves) > 1 and stdev(moves) else 0., longest_wait_days=wait, high=high, high_day=at.isoformat(),
                 drawdown_now_pct=100 * (last / high - 1), trades=len(done), wins=sum(t["pnl"] > 0 for t in done), trends=len(trends),
                 top_two_btc=sum(sorted(trends)[-2:]), rest_btc=sum(sorted(trends)[:-2]), avg_size_x=fmean(p["notional"] for p in path) / BASE,
                 fees_btc=sum(t["fees"] for t in trades), carry_btc=sum(t["carry"] for t in trades))

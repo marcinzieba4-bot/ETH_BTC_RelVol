@@ -122,6 +122,11 @@ def words(d):
     return f"{d.day} {d:%b %Y}"
 
 
+def restored(signal, r):
+    """The newest close reaches the recovery account's level. The account itself is marked a day later."""
+    return bool(r["restore"]) and (signal["eth_btc"] - r["restore"]) * r["direction"] >= 0
+
+
 def plan(signal, live):
     """What the rules say to do, in words."""
     side, other = signal["name"], SIDE[-signal["side"]]
@@ -140,9 +145,12 @@ def plan(signal, live):
     else:
         text += " The next daily close cannot realistically turn it."
     r = live and live["recovery"]
-    if r and r["restore"]:
-        text += (f" Recovery account: double size until a daily close {'above' if r['direction'] > 0 else 'below'} {r['restore']:.5f} restores its high." if r["size_x"] > 1
-                 else " Recovery account: normal size, still winning back an earlier loss.")
+    if r and signal["turned"]:
+        text += (" Recovery account: open 0.50 BTC instead, unless the closed trade brings it back to its high." if r["size_x"] > 1
+                 else " Recovery account: open 0.50 BTC instead if the closed trade lost money.")
+    elif r and r["size_x"] > 1:
+        text += (" Recovery account: this close restored its high, so go back to 0.25 BTC now." if restored(signal, r)
+                 else f" Recovery account: 0.50 BTC until a daily close {'above' if r['direction'] > 0 else 'below'} {r['restore']:.5f} restores its high.")
     return text
 
 

@@ -32,6 +32,8 @@ def main(local=False):
     for note in book["notes"]:
         print("note:", note)
     changed = f"SIGNAL CHANGED to {s['name']} - " if s["turned"] and (not before or before[-1]["day"] != s["day"]) else ""
+    if live and live["recovery"]["size_x"] > 1 and not s["turned"] and live_book.restored(s, live["recovery"]):
+        changed = "RECOVERY ACCOUNT BACK TO NORMAL SIZE - "
     print(f"action: {book['action']}")
     print(f"revisions this run: {book['revisions_this_run']}")
     forward = " ".join(f"{k} {v['return_pct']:+.2f}% ({v['size_x']}x)" for k, v in live.items()) if live else "starts 29 Dec 2026"

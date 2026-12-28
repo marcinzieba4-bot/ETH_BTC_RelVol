@@ -1,7 +1,7 @@
 {
  "rule": "daily MACD signal line (12, 26, 9)",
  "through": "2026-12-27",
- "generated_at": "2026-12-28T13:08:21+00:00",
+ "generated_at": "2026-12-28T13:11:26+00:00",
  "signal": {
   "side": 1,
   "name": "LONG",

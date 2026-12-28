@@ -10,6 +10,7 @@ import daily
 import live_book
 import live_data
 import live_deploy as deploy
+import live_site
 
 CARD = dict(ytd=-1.2, year="2026", signal="Long ETH/BTC 1×", as_of="2026-12-27", marked="2026-12-27", note="In BTC · ",
             before=7.3, after=2.1, max_dd=-28.9, correlation=.01, count=11)
@@ -100,6 +101,47 @@ class Book(unittest.TestCase):
             other = live[r["rule"], r["opened"]]
             self.assertEqual(r["closed"], other["closed"])
             self.assertAlmostEqual(float(r["pnl"]), float(other["net_btc"]), places=7)
+
+
+class ComingDays(unittest.TestCase):
+    """The daily job from the day before the start, with invented prices: down until it turns, then up."""
+
+    def test_every_run_builds_and_the_journal_never_changes(self):
+        rows = [r for r in live_data.read(live_data.BARS) if r["time"] < "2026-12-28"]
+        spot = {datetime.fromisoformat(r["time"]): (float(r["spot_open"]), float(r["spot_close"])) for r in rows}
+        closes = [.0318 * .987 ** k for k in range(14)]
+        closes += [closes[-1] * 1.03 ** k for k in range(1, 20)]
+        closes.append(.05)  # far enough to win back the losses
+        study, before, seen, turns = live_site.study(), .032, "", []
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(live_book, "LIVE", Path(folder)):
+            for n, close in enumerate(closes):
+                day = datetime(2026, 12, 28, tzinfo=UTC) + timedelta(n)
+                known = list(rows)  # just after midnight the perpetual files end a day earlier
+                for h in range(0, 24, 4):
+                    a, b = (before + (close - before) * x / 24 for x in (h, h + 4))
+                    spot[day + timedelta(hours=h)] = a, b
+                    rows.append(dict(time=(day + timedelta(hours=h)).isoformat(), spot_close=b, perp_open=a, perp_close=b, funding_open=1e-7, funding_src="est"))
+                before = close
+                out, history, live, book = live_book.build(known, spot, day + timedelta(days=1, minutes=6))
+                live_book.journal(out, live, {d.day.isoformat(): d.close for d in book[-60:]}, {})
+                self.assertEqual((out["signal"]["day"], out["through"]), (f"{day:%Y-%m-%d}", f"{day - timedelta(1):%Y-%m-%d}"))
+                self.assertEqual(out["live"] is None, n < 2)
+                nav = (Path(folder) / "nav.csv").read_text()
+                self.assertTrue(nav.startswith(seen))
+                seen = nav
+                if out["signal"]["turned"]:
+                    turns.append(out["signal"]["name"])
+                    self.assertIn(f"TRADE: the signal turned {turns[-1]}", out["action"])
+                    self.assertIn("Recovery account: open 0.50 BTC instead", out["action"])
+                    self.assertIn(f"Turned {turns[-1]}", live_site.card(out, study)["signal"])
+                equity = [dict(date=p["day"].isoformat(), fixed_btc=p["equity"]) for p in history["fixed"][1]]
+                page = live_site.status(out, equity, live_book.ledger("fixed", history["fixed"][0]), *(live_book.read(f"{x}.csv") for x in ("signals", "nav", "revisions")))
+                self.assertNotRegex(page, r"\b(nan|None|inf)\b")
+            self.assertEqual(turns, ["SHORT", "LONG"])
+            self.assertEqual(len(live_book.read("nav.csv")), len(closes) - 2)
+            self.assertEqual(live_book.read("revisions.csv"), [])
+            self.assertEqual(out["live"]["recovery"]["size_x"], 2)  # the account is marked a day behind
+            self.assertIn("this close restored its high, so go back to 0.25 BTC now", out["action"])
 
 
 class Site(unittest.TestCase):
