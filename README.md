@@ -12,6 +12,10 @@ python live_refresh.py
 
 It downloads new Binance days, updates both accounts and the [journal](live/nav.csv), logs the [signal](live/signals.csv), rebuilds both pages and patches the Strategy Desk, the strategies page and the desk feed on the site. The signal is current to the last daily close. The accounts are marked a day later, because Binance publishes perpetual prices the next morning. Recorded days are never rewritten. Funding is estimated from the premium index until Binance publishes the month, and any change to a recorded day goes to [revisions.csv](live/revisions.csv). `python live_refresh.py --local` skips the site, and `python live_deploy.py --dry-run` writes the patched site files to `live/patched/`. Uploading needs `boto3`, `AWS_Key` and `AWS_Pass`.
 
+## Four-hour MACD with an EMA300 filter
+
+**[Study](H4_FILTER.md)** · Long or short on the four-hour MACD signal line (12/26/9) only when the close is on the same side of EMA300, otherwise flat. With a martingale from 25% up to 100% it made 86.6% in BTC from 2023 to 27 December 2026 with an 11.9% drawdown, against 78.3% and 34.8% for the slow version. At fixed size it made 16.3% since 2023 and 44.2% from 2019 to 2022. Not published on the site.
+
 ## Monthly call spreads over the full history
 
 **[10% OTM wings across 90 monthly expiries](WINGS.md)** · The final 24 trades gained $2,236, while the combined history lost $5,810 with a 43.24% settlement drawdown. The 52 last-Friday entries alone lost $730. The account never regained its original high in the full simulation. [Equity and monthly calendar](results/wings.png) · [Month-by-month ledger](results/wings_monthly.csv) · [Calmar and recovery](results/wings_summary.csv)

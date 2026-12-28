@@ -1,0 +1,40 @@
+about,fact,value
+yours,"shuffled return, 5% of orders below",15.3652
+yours,"shuffled return, median",47.6788
+yours,"shuffled return, 5% of orders above",77.8002
+yours,"shuffled drawdown at trade closes, median",-20.9090
+yours,"average size, % of initial equity",69.4836
+yours,constant average size: return,45.3674
+yours,constant average size: drawdown,-18.8402
+yours,"best trade, BTC",0.3215
+yours,average correlation with the other strategies,0.0821
+yours,correlation with the published daily rule,0.5929
+yours,trades at 25%: number,56.0000
+yours,trades at 25%: BTC,-0.0348
+yours,trades at 50%: number,46.0000
+yours,trades at 50%: BTC,-0.1084
+yours,trades at 100%: number,111.0000
+yours,trades at 100%: BTC,1.0090
+slow,"shuffled return, 5% of orders below",8.7520
+slow,"shuffled return, median",51.7807
+slow,"shuffled return, 5% of orders above",85.9057
+slow,"shuffled drawdown at trade closes, median",-22.5367
+slow,"average size, % of initial equity",76.1538
+slow,constant average size: return,49.9406
+slow,constant average size: drawdown,-39.1379
+slow,"best trade, BTC",0.4795
+slow,average correlation with the other strategies,0.0156
+slow,correlation with the published daily rule,0.8257
+slow,trades at 25%: number,26.0000
+slow,trades at 25%: BTC,-0.0417
+slow,trades at 50%: number,23.0000
+slow,trades at 50%: BTC,-0.0025
+slow,trades at 100%: number,81.0000
+slow,trades at 100%: BTC,0.8277
+grid,settings,8800.0000
+grid,"profitable since 2023, %",88.4659
+grid,median Calmar since 2023,0.2459
+grid,"rank correlation of Calmar, 2023-24 with 2025-26",-0.6102
+grid,"rank correlation of Calmar, 2019-22 with since 2023",0.1323
+grid,settings better than yours on both goals,3.0000
+grid,Calmar rank of yours,5.0000
