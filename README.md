@@ -1,5 +1,9 @@
 # ETH / BTC trend and relative volatility
 
+## Daily MACD since 2023
+
+**[Daily ETH/BTC through 27 December 2026](D1_2023.md)** · Fixed sizing earned 13.23% in BTC on the perpetual from June 2023. The spot proxy from January 2023 gained 0.07%. The same daily signal on monthly call spreads with 10% wings earned $190 in 47 months. [Results](results/d1_2023_summary.csv) · [Annual returns](results/d1_2023_annual.csv)
+
 ## Monthly call spreads over the full history
 
 **[10% OTM wings across 90 monthly expiries](WINGS.md)** · The final 24 trades gained $2,236, while the combined history lost $5,810 with a 43.24% settlement drawdown. The 52 last-Friday entries alone lost $730. The account never regained its original high in the full simulation. [Equity and monthly calendar](results/wings.png) · [Month-by-month ledger](results/wings_monthly.csv) · [Calmar and recovery](results/wings_summary.csv)
