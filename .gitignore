@@ -3,3 +3,5 @@ __pycache__/
 prints.csv
 *.pyc
 monthly_bbo.csv
+live/patched/
+live/site/

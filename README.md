@@ -1,5 +1,17 @@
 # ETH / BTC trend and relative volatility
 
+## Published strategy: ETH/BTC Trend
+
+**[Strategy page](https://zembihf.xyz/Strategies/ETHBTCTrend/)** · **[What is on now](https://zembihf.xyz/Strategies/ETHBTCTrend/status/)** · Long ETH/BTC while the slow four-hour MACD signal line (72, 156, 54) is above zero, short while it is below. Position 0.25 BTC per 1 BTC of capital, doubled once after a loss until the previous equity high is restored. From June 2023 to 27 December 2026 it made 8.4% a year in BTC with a 16.7% drawdown. From 2019 to May 2023 the same rule on spot prices lost 5.0% with a 32.4% drawdown. The rule was fixed on 18 December 2026, so only later days test it. The book is a model, not an account.
+
+A daily job at 12:17 UTC runs one command, then commits `live/`:
+
+```bash
+python live_refresh.py
+```
+
+It downloads new Binance days, updates the model book and [journal](live/nav.csv), logs the [signal](live/signals.csv), rebuilds both pages and patches the Strategy Desk, the strategies page and the desk feed on the site. Recorded days are never rewritten. Funding is estimated from the premium index until Binance publishes the month, and any change to a recorded day goes to [revisions.csv](live/revisions.csv). `python live_refresh.py --local` skips the site, and `python live_deploy.py --dry-run` writes the patched site files to `live/patched/`. Uploading needs `boto3`, `AWS_Key` and `AWS_Pass`.
+
 ## Monthly call spreads over the full history
 
 **[10% OTM wings across 90 monthly expiries](WINGS.md)** · The final 24 trades gained $2,236, while the combined history lost $5,810 with a 43.24% settlement drawdown. The 52 last-Friday entries alone lost $730. The account never regained its original high in the full simulation. [Equity and monthly calendar](results/wings.png) · [Month-by-month ledger](results/wings_monthly.csv) · [Calmar and recovery](results/wings_summary.csv)

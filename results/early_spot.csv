@@ -1,0 +1,3 @@
+rule,start,end_exclusive,cagr_pct,max_dd_pct,calmar,return_pct,sharpe,longest_below_high_days,drawdown_now_pct,days_below_high_now,trades,trends,wins,targets,top_two_trends_btc,rest_btc,fees_btc,funding_btc
+published,2019-01-01,2023-06-01,-1.15310715,-32.40443574,-0.03558486,-4.9899111,0.05601354,265.16666667,-30.72995694,265.16666667,50,41,14,10,0.52614505,-0.57619902,0.01369669,-0.04629693
+fixed,2019-01-01,2023-06-01,-3.8318073,-27.61821642,-0.13874203,-15.83902498,-0.18028707,747.0,-26.61692833,747.0,40,41,11,0,0.2457419,-0.40420958,0.00622849,-0.02620255
