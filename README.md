@@ -1,5 +1,9 @@
 # ETH / BTC trend and relative volatility
 
+## Filtering the daily and four-hour signals
+
+**[Candle timing and trend confirmation](FILTERS.md)** · Adding a 50-day EMA and trading the standard four-hour MACD cut the maximum drawdown from 33.66% to 14.57% with capped doubling and volume-limited fills. The longest drawdown recovered in 420 days. Slower four-hour MACD gave higher Calmar in 18 of 19 two-year comparisons against daily, but shorter drawdowns in only three. [Chart](results/filters_volume.png) · [Results](results/filters_volume.csv) · [Start dates](results/filters_volume_starts.csv)
+
 ## Daily MACD since 2023
 
 **[Daily ETH/BTC through 27 December 2026](D1_2023.md)** · Fixed sizing earned 13.23% in BTC on the perpetual from June 2023. The spot proxy from January 2023 gained 0.07%. The same daily signal on monthly call spreads with 10% wings earned $190 in 47 months. [Results](results/d1_2023_summary.csv) · [Annual returns](results/d1_2023_annual.csv)
