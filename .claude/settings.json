@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git push -u origin claude/eager-shannon-r54l9x)"
+    ]
+  }
+}
