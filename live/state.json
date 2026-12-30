@@ -1,53 +1,52 @@
 {
  "rule": "four-hour MACD 12/26/9 signal line and EMA300, flat when they disagree",
- "through": "2026-12-28",
- "generated_at": "2026-12-30T08:06:40+00:00",
+ "through": "2026-12-29",
+ "generated_at": "2026-12-30T12:06:40+00:00",
  "signal": {
   "side": 0,
   "name": "FLAT",
   "before": "FLAT",
   "turned": false,
   "starting": false,
-  "candle_close": "2026-12-30T08:00:00+00:00",
-  "next_close": "2026-12-30T12:00:00+00:00",
-  "eth_btc": 0.03239,
+  "candle_close": "2026-12-30T12:00:00+00:00",
+  "next_close": "2026-12-30T16:00:00+00:00",
+  "eth_btc": 0.03246,
   "since": "2026-12-23T20:00:00+00:00",
-  "signal_line": -1.4571875070946435e-05,
-  "ema300": 0.03070619605377646,
-  "long_above": 0.03252092840215051,
-  "short_below": 0.03070619605377646,
+  "signal_line": -9.720770713473935e-07,
+  "ema300": 0.030717849236143395,
+  "long_above": 0.03156853826592684,
+  "short_below": 0.030717849236143395,
   "rising": true,
   "if_held": [
    {
     "hours": 4,
-    "long_above": 0.03252092840215051,
-    "short_below": 0.03070619605377646
+    "long_above": 0.03156853826592684,
+    "short_below": 0.030717849236143395
    },
    {
     "hours": 12,
-    "long_above": 0.032039890111960304,
-    "short_below": 0.03070619605377646
+    "long_above": 0.03183259618740192,
+    "short_below": 0.030717849236143395
    },
    {
     "hours": 24,
-    "long_above": 0.032019360481013656,
-    "short_below": 0.03070619605377646
+    "long_above": 0.03195697098872495,
+    "short_below": 0.030717849236143395
    },
    {
     "hours": 72,
-    "long_above": 0.03204499723036298,
-    "short_below": 0.03070619605377646
+    "long_above": 0.03205937590351434,
+    "short_below": 0.030717849236143395
    },
    {
     "hours": 168,
-    "long_above": 0.03205528627068941,
-    "short_below": 0.03070619605377646
+    "long_above": 0.03208361002316582,
+    "short_below": 0.030717849236143395
    }
   ]
  },
  "live_start": "2026-12-29",
- "live": null,
- "now": {
+ "live": {
   "martingale": {
    "equity_btc": 1.0,
    "return_pct": 0.0,
@@ -56,7 +55,7 @@
    "size_btc": 0.0,
    "opened": null,
    "entry": null,
-   "mark": 0.03239,
+   "mark": 0.031948,
    "open_pnl_btc": 0.0,
    "next_btc": 0.25,
    "closed": 0,
@@ -71,7 +70,39 @@
    "size_btc": 0.0,
    "opened": null,
    "entry": null,
-   "mark": 0.03239,
+   "mark": 0.031948,
+   "open_pnl_btc": 0.0,
+   "next_btc": 0.25,
+   "closed": 0,
+   "losses": 0,
+   "close_call": false
+  }
+ },
+ "now": {
+  "martingale": {
+   "equity_btc": 1.0,
+   "return_pct": 0.0,
+   "drawdown_now_pct": 0.0,
+   "side": 0,
+   "size_btc": 0.0,
+   "opened": null,
+   "entry": null,
+   "mark": 0.03246,
+   "open_pnl_btc": 0.0,
+   "next_btc": 0.25,
+   "closed": 0,
+   "losses": 0,
+   "close_call": false
+  },
+  "fixed": {
+   "equity_btc": 1.0,
+   "return_pct": 0.0,
+   "drawdown_now_pct": 0.0,
+   "side": 0,
+   "size_btc": 0.0,
+   "opened": null,
+   "entry": null,
+   "mark": 0.03246,
    "open_pnl_btc": 0.0,
    "next_btc": 0.25,
    "closed": 0,
@@ -84,28 +115,28 @@
    "mtd": 4.277620030313756,
    "qtd": 9.107337474994104,
    "ytd": 12.669697838244875,
-   "last_12m": 12.57957750425669,
+   "last_12m": 12.667390804250722,
    "all": 86.57909566194255
   },
   "fixed": {
    "mtd": 1.7989050578159471,
    "qtd": 2.2818470909241606,
    "ytd": 0.30537189489694416,
-   "last_12m": 0.21525156090873576,
+   "last_12m": 0.30306486090276863,
    "all": 16.323063347587485
   }
  },
  "stats": {
   "martingale": {
    "return_pct": 86.57909566194255,
-   "cagr_pct": 16.910920175991674,
+   "cagr_pct": 16.898401033555622,
    "max_dd_pct": -11.943149741098146,
-   "calmar": 1.415951448536117,
+   "calmar": 1.4149032206642878,
    "longest_wait_days": 419.6666666666667,
-   "waiting_now_days": 22.666666666666668,
+   "waiting_now_days": 23.666666666666668,
    "mean_wait_days": 103.7121212121212,
    "falls_of_5pct": 11,
-   "below_high_pct": 98.18264944565092,
+   "below_high_pct": 98.18389491719017,
    "drawdown_now_pct": -2.891359376481417,
    "trades": 213,
    "win_pct": 26.291079812206576,
@@ -116,14 +147,14 @@
   },
   "fixed": {
    "return_pct": 16.323063347587485,
-   "cagr_pct": 3.860458718468096,
+   "cagr_pct": 3.857762363041495,
    "max_dd_pct": -9.104068333891458,
-   "calmar": 0.42403665887445896,
-   "longest_wait_days": 491.1666666666667,
-   "waiting_now_days": 491.1666666666667,
-   "mean_wait_days": 491.1666666666667,
+   "calmar": 0.42374048848912,
+   "longest_wait_days": 492.1666666666667,
+   "waiting_now_days": 492.1666666666667,
+   "mean_wait_days": 492.1666666666667,
    "falls_of_5pct": 1,
-   "below_high_pct": 98.54840553206081,
+   "below_high_pct": 98.54940034266134,
    "drawdown_now_pct": -6.1036847581853575,
    "trades": 213,
    "win_pct": 26.291079812206576,
@@ -134,9 +165,7 @@
   }
  },
  "estimated_funding_from": "2026-12-18",
- "action": "Stay flat. The next trade is 0.25 BTC per 1 BTC of starting capital. At the next close, 12:00 UTC: long above 0.03252 (+0.4%).",
+ "action": "Stay flat. The next trade is 0.25 BTC per 1 BTC of starting capital. At the next close, 16:00 UTC: long above 0.03157 (−2.7%).",
  "revisions_this_run": 0,
- "notes": [
-  "Perpetual files for 2026-12-29 are not published yet"
- ]
+ "notes": []
 }
