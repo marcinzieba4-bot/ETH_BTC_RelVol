@@ -1,47 +1,47 @@
 {
  "rule": "four-hour MACD 12/26/9 signal line and EMA300, flat when they disagree",
  "through": "2026-12-28",
- "generated_at": "2026-12-30T00:06:31+00:00",
+ "generated_at": "2026-12-30T04:06:30+00:00",
  "signal": {
   "side": 0,
   "name": "FLAT",
   "before": "FLAT",
   "turned": false,
   "starting": false,
-  "candle_close": "2026-12-30T00:00:00+00:00",
-  "next_close": "2026-12-30T04:00:00+00:00",
-  "eth_btc": 0.03198,
+  "candle_close": "2026-12-30T04:00:00+00:00",
+  "next_close": "2026-12-30T08:00:00+00:00",
+  "eth_btc": 0.03213,
   "since": "2026-12-23T20:00:00+00:00",
-  "signal_line": -2.9549910118449606e-05,
-  "ema300": 0.03068533404176912,
-  "long_above": 0.03366518448046744,
-  "short_below": 0.03068533404176912,
+  "signal_line": -2.4492971768141923e-05,
+  "ema300": 0.030694933151126137,
+  "long_above": 0.03330334431248257,
+  "short_below": 0.030694933151126137,
   "rising": true,
   "if_held": [
    {
     "hours": 4,
-    "long_above": 0.03366518448046744,
-    "short_below": 0.03068533404176912
+    "long_above": 0.03330334431248257,
+    "short_below": 0.030694933151126137
    },
    {
     "hours": 12,
-    "long_above": 0.032311147885224906,
-    "short_below": 0.03068533404176912
+    "long_above": 0.03222884393659807,
+    "short_below": 0.030694933151126137
    },
    {
     "hours": 24,
-    "long_above": 0.03210878310829955,
-    "short_below": 0.03068533404176912
+    "long_above": 0.032081413413964935,
+    "short_below": 0.030694933151126137
    },
    {
     "hours": 72,
-    "long_above": 0.03203205766409355,
-    "short_below": 0.03068533404176912
+    "long_above": 0.03203407669817056,
+    "short_below": 0.030694933151126137
    },
    {
     "hours": 168,
-    "long_above": 0.032022822505591075,
-    "short_below": 0.03068533404176912
+    "long_above": 0.03203022407838387,
+    "short_below": 0.030694933151126137
    }
   ]
  },
@@ -56,7 +56,7 @@
    "size_btc": 0.0,
    "opened": null,
    "entry": null,
-   "mark": 0.03198,
+   "mark": 0.03213,
    "open_pnl_btc": 0.0,
    "next_btc": 0.25,
    "closed": 0,
@@ -71,7 +71,7 @@
    "size_btc": 0.0,
    "opened": null,
    "entry": null,
-   "mark": 0.03198,
+   "mark": 0.03213,
    "open_pnl_btc": 0.0,
    "next_btc": 0.25,
    "closed": 0,
@@ -134,7 +134,7 @@
   }
  },
  "estimated_funding_from": "2026-12-18",
- "action": "Stay flat. The next trade is 0.25 BTC per 1 BTC of starting capital. At the next close, 04:00 UTC: short below 0.03069 (−4.0%).",
+ "action": "Stay flat. The next trade is 0.25 BTC per 1 BTC of starting capital. At the next close, 08:00 UTC: long above 0.03330 (+3.7%), short below 0.03069 (−4.5%).",
  "revisions_this_run": 0,
  "notes": [
   "Perpetual files for 2026-12-29 are not published yet"
