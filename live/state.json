@@ -1,77 +1,77 @@
 {
  "rule": "four-hour MACD 12/26/9 signal line and EMA300, flat when they disagree",
- "through": "2026-12-29",
- "generated_at": "2026-12-31T08:06:35+00:00",
+ "through": "2026-12-30",
+ "generated_at": "2026-12-31T12:06:48+00:00",
  "signal": {
   "side": 1,
   "name": "LONG",
   "before": "LONG",
   "turned": false,
   "starting": false,
-  "candle_close": "2026-12-31T08:00:00+00:00",
-  "next_close": "2026-12-31T12:00:00+00:00",
-  "eth_btc": 0.0321,
+  "candle_close": "2026-12-31T12:00:00+00:00",
+  "next_close": "2026-12-31T16:00:00+00:00",
+  "eth_btc": 0.03216,
   "since": "2026-12-30T16:00:00+00:00",
-  "signal_line": 2.790279590203304e-05,
-  "ema300": 0.03076445607183833,
-  "long_above": 0.03076445607183833,
-  "short_below": 0.030367341240420866,
+  "signal_line": 2.8600823514652938e-05,
+  "ema300": 0.03077372878896897,
+  "long_above": 0.03077372878896897,
+  "short_below": 0.030338961458255504,
   "rising": true,
   "if_held": [
    {
     "hours": 4,
-    "long_above": 0.03076445607183833,
-    "short_below": 0.030367341240420866
+    "long_above": 0.03077372878896897,
+    "short_below": 0.030338961458255504
    },
    {
     "hours": 12,
-    "long_above": 0.03174451369860007,
-    "short_below": 0.03076445607183833
+    "long_above": 0.03174481572085597,
+    "short_below": 0.03077372878896897
    },
    {
     "hours": 24,
-    "long_above": 0.031977468458144996,
-    "short_below": 0.03076445607183833
+    "long_above": 0.0319811481859861,
+    "short_below": 0.03077372878896897
    },
    {
     "hours": 72,
-    "long_above": 0.03208344611909128,
-    "short_below": 0.03076445607183833
+    "long_above": 0.03208781510516576,
+    "short_below": 0.03077372878896897
    },
    {
     "hours": 168,
-    "long_above": 0.032100007338341965,
-    "short_below": 0.03076445607183833
+    "long_above": 0.032104331825538845,
+    "short_below": 0.03077372878896897
    }
   ]
  },
  "live_start": "2026-12-29",
  "live": {
   "martingale": {
-   "equity_btc": 1.0,
-   "return_pct": 0.0,
-   "drawdown_now_pct": 0.0,
-   "side": 0,
-   "size_btc": 0.0,
-   "opened": null,
-   "entry": null,
-   "mark": 0.031948,
-   "open_pnl_btc": 0.0,
+   "equity_btc": 0.9973517555417765,
+   "return_pct": -0.26482444582235365,
+   "drawdown_now_pct": -0.26482444582235365,
+   "side": 1,
+   "size_btc": 0.25,
+   "opened": "2026-12-30T16:00:00+00:00",
+   "entry": 0.032255,
+   "mark": 0.031923,
+   "open_pnl_btc": -0.0026482444582235235,
    "next_btc": 0.25,
    "closed": 0,
    "losses": 0,
    "close_call": false
   },
   "fixed": {
-   "equity_btc": 1.0,
-   "return_pct": 0.0,
-   "drawdown_now_pct": 0.0,
-   "side": 0,
-   "size_btc": 0.0,
-   "opened": null,
-   "entry": null,
-   "mark": 0.031948,
-   "open_pnl_btc": 0.0,
+   "equity_btc": 0.9973517555417765,
+   "return_pct": -0.26482444582235365,
+   "drawdown_now_pct": -0.26482444582235365,
+   "side": 1,
+   "size_btc": 0.25,
+   "opened": "2026-12-30T16:00:00+00:00",
+   "entry": 0.032255,
+   "mark": 0.031923,
+   "open_pnl_btc": -0.0026482444582235235,
    "next_btc": 0.25,
    "closed": 0,
    "losses": 0,
@@ -80,30 +80,30 @@
  },
  "now": {
   "martingale": {
-   "equity_btc": 0.9986079872947009,
-   "return_pct": -0.1392012705299095,
-   "drawdown_now_pct": -0.1392012705299095,
+   "equity_btc": 0.9991886800496047,
+   "return_pct": -0.0811319950395295,
+   "drawdown_now_pct": -0.0811319950395295,
    "side": 1,
    "size_btc": 0.25,
    "opened": "2026-12-30T16:00:00+00:00",
-   "entry": 0.03227,
-   "mark": 0.0321,
-   "open_pnl_btc": -0.0013920127052990663,
+   "entry": 0.032255,
+   "mark": 0.03216,
+   "open_pnl_btc": -0.0008113199503952711,
    "next_btc": 0.25,
    "closed": 0,
    "losses": 0,
    "close_call": false
   },
   "fixed": {
-   "equity_btc": 0.9986079872947009,
-   "return_pct": -0.1392012705299095,
-   "drawdown_now_pct": -0.1392012705299095,
+   "equity_btc": 0.9991886800496047,
+   "return_pct": -0.0811319950395295,
+   "drawdown_now_pct": -0.0811319950395295,
    "side": 1,
    "size_btc": 0.25,
    "opened": "2026-12-30T16:00:00+00:00",
-   "entry": 0.03227,
-   "mark": 0.0321,
-   "open_pnl_btc": -0.0013920127052990663,
+   "entry": 0.032255,
+   "mark": 0.03216,
+   "open_pnl_btc": -0.0008113199503952711,
    "next_btc": 0.25,
    "closed": 0,
    "losses": 0,
@@ -112,62 +112,60 @@
  },
  "performance": {
   "martingale": {
-   "mtd": 4.277620030313756,
-   "qtd": 9.107337474994104,
-   "ytd": 12.669697838244875,
-   "last_12m": 12.667390804250722,
-   "all": 86.57909566194255
+   "mtd": 4.012795584491413,
+   "qtd": 8.842513029171762,
+   "ytd": 12.404873392422534,
+   "last_12m": 12.404873392422534,
+   "all": 86.3142712161202
   },
   "fixed": {
-   "mtd": 1.7989050578159471,
-   "qtd": 2.2818470909241606,
-   "ytd": 0.30537189489694416,
-   "last_12m": 0.30306486090276863,
-   "all": 16.323063347587485
+   "mtd": 1.5340806119936046,
+   "qtd": 2.017022645101818,
+   "ytd": 0.040547449074601616,
+   "last_12m": 0.040547449074601616,
+   "all": 16.058238901765144
   }
  },
  "stats": {
   "martingale": {
-   "return_pct": 86.57909566194255,
-   "cagr_pct": 16.898401033555622,
+   "return_pct": 86.3142712161202,
+   "cagr_pct": 16.844373831500768,
    "max_dd_pct": -11.943149741098146,
-   "calmar": 1.4149032206642878,
+   "calmar": 1.4103795227097242,
    "longest_wait_days": 419.6666666666667,
-   "waiting_now_days": 23.666666666666668,
+   "waiting_now_days": 24.666666666666668,
    "mean_wait_days": 103.7121212121212,
    "falls_of_5pct": 11,
-   "below_high_pct": 98.18389491719017,
-   "drawdown_now_pct": -2.891359376481417,
+   "below_high_pct": 98.18513868279877,
+   "drawdown_now_pct": -3.029192298473282,
    "trades": 213,
    "win_pct": 26.291079812206576,
    "losing_streak": 9,
-   "avg_size_pct": 69.48356807511738,
-   "fees_btc": 0.08869955113319578,
+   "avg_size_pct": 69.27570093457945,
+   "fees_btc": 0.08877455113319578,
    "carry_btc": 0.01900612275882811
   },
   "fixed": {
-   "return_pct": 16.323063347587485,
-   "cagr_pct": 3.857762363041495,
+   "return_pct": 16.058238901765144,
+   "cagr_pct": 3.7958688676298147,
    "max_dd_pct": -9.104068333891458,
-   "calmar": 0.42374048848912,
-   "longest_wait_days": 492.1666666666667,
-   "waiting_now_days": 492.1666666666667,
-   "mean_wait_days": 492.1666666666667,
+   "calmar": 0.41694204485472075,
+   "longest_wait_days": 493.1666666666667,
+   "waiting_now_days": 493.1666666666667,
+   "mean_wait_days": 493.1666666666667,
    "falls_of_5pct": 1,
-   "below_high_pct": 98.54940034266134,
-   "drawdown_now_pct": -6.1036847581853575,
+   "below_high_pct": 98.55039379066316,
+   "drawdown_now_pct": -6.317451821509423,
    "trades": 213,
    "win_pct": 26.291079812206576,
    "losing_streak": 9,
    "avg_size_pct": 25.0,
-   "fees_btc": 0.0319526866386618,
+   "fees_btc": 0.0320276866386618,
    "carry_btc": 0.0043821337278867915
   }
  },
  "estimated_funding_from": "2026-12-18",
- "action": "Hold LONG ETH/BTC, 0.25 BTC per 1 BTC of starting capital. At the next close, 12:00 UTC: flat below 0.03076 (−4.2%).",
+ "action": "Hold LONG ETH/BTC, 0.25 BTC per 1 BTC of starting capital. At the next close, 16:00 UTC: flat below 0.03077 (−4.3%).",
  "revisions_this_run": 0,
- "notes": [
-  "Perpetual files for 2026-12-30 are not published yet"
- ]
+ "notes": []
 }
