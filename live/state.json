@@ -1,47 +1,47 @@
 {
  "rule": "four-hour MACD 12/26/9 signal line and EMA300, flat when they disagree",
  "through": "2026-12-29",
- "generated_at": "2026-12-31T04:06:40+00:00",
+ "generated_at": "2026-12-31T08:06:35+00:00",
  "signal": {
   "side": 1,
   "name": "LONG",
   "before": "LONG",
   "turned": false,
   "starting": false,
-  "candle_close": "2026-12-31T04:00:00+00:00",
-  "next_close": "2026-12-31T08:00:00+00:00",
-  "eth_btc": 0.03217,
+  "candle_close": "2026-12-31T08:00:00+00:00",
+  "next_close": "2026-12-31T12:00:00+00:00",
+  "eth_btc": 0.0321,
   "since": "2026-12-30T16:00:00+00:00",
-  "signal_line": 2.697587490296034e-05,
-  "ema300": 0.03075552266763658,
-  "long_above": 0.03075552266763658,
-  "short_below": 0.030351092613997634,
+  "signal_line": 2.790279590203304e-05,
+  "ema300": 0.03076445607183833,
+  "long_above": 0.03076445607183833,
+  "short_below": 0.030367341240420866,
   "rising": true,
   "if_held": [
    {
     "hours": 4,
-    "long_above": 0.03075552266763658,
-    "short_below": 0.030351092613997634
+    "long_above": 0.03076445607183833,
+    "short_below": 0.030367341240420866
    },
    {
     "hours": 12,
-    "long_above": 0.03172244176262956,
-    "short_below": 0.03075552266763658
+    "long_above": 0.03174451369860007,
+    "short_below": 0.03076445607183833
    },
    {
     "hours": 24,
-    "long_above": 0.031964610380627756,
-    "short_below": 0.03075552266763658
+    "long_above": 0.031977468458144996,
+    "short_below": 0.03076445607183833
    },
    {
     "hours": 72,
-    "long_above": 0.03208064290931589,
-    "short_below": 0.03075552266763658
+    "long_above": 0.03208344611909128,
+    "short_below": 0.03076445607183833
    },
    {
     "hours": 168,
-    "long_above": 0.0320998286188639,
-    "short_below": 0.03075552266763658
+    "long_above": 0.032100007338341965,
+    "short_below": 0.03076445607183833
    }
   ]
  },
@@ -80,30 +80,30 @@
  },
  "now": {
   "martingale": {
-   "equity_btc": 0.9991502866439417,
-   "return_pct": -0.08497133560583237,
-   "drawdown_now_pct": -0.08497133560583237,
+   "equity_btc": 0.9986079872947009,
+   "return_pct": -0.1392012705299095,
+   "drawdown_now_pct": -0.1392012705299095,
    "side": 1,
    "size_btc": 0.25,
    "opened": "2026-12-30T16:00:00+00:00",
    "entry": 0.03227,
-   "mark": 0.03217,
-   "open_pnl_btc": -0.0008497133560582806,
+   "mark": 0.0321,
+   "open_pnl_btc": -0.0013920127052990663,
    "next_btc": 0.25,
    "closed": 0,
    "losses": 0,
    "close_call": false
   },
   "fixed": {
-   "equity_btc": 0.9991502866439417,
-   "return_pct": -0.08497133560583237,
-   "drawdown_now_pct": -0.08497133560583237,
+   "equity_btc": 0.9986079872947009,
+   "return_pct": -0.1392012705299095,
+   "drawdown_now_pct": -0.1392012705299095,
    "side": 1,
    "size_btc": 0.25,
    "opened": "2026-12-30T16:00:00+00:00",
    "entry": 0.03227,
-   "mark": 0.03217,
-   "open_pnl_btc": -0.0008497133560582806,
+   "mark": 0.0321,
+   "open_pnl_btc": -0.0013920127052990663,
    "next_btc": 0.25,
    "closed": 0,
    "losses": 0,
@@ -165,7 +165,7 @@
   }
  },
  "estimated_funding_from": "2026-12-18",
- "action": "Hold LONG ETH/BTC, 0.25 BTC per 1 BTC of starting capital. At the next close, 08:00 UTC: flat below 0.03076 (−4.4%).",
+ "action": "Hold LONG ETH/BTC, 0.25 BTC per 1 BTC of starting capital. At the next close, 12:00 UTC: flat below 0.03076 (−4.2%).",
  "revisions_this_run": 0,
  "notes": [
   "Perpetual files for 2026-12-30 are not published yet"
