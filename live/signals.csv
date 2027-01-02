@@ -27,3 +27,4 @@ run_at,candle_close,eth_btc,signal_line,ema300,signal,long_above,short_below,mar
 2027-01-01T16:06:44+00:00,2027-01-01T16:00:00+00:00,0.03292,0.000079598,0.030852,LONG,0.030852,0.026783,0.25,"Hold LONG ETH/BTC, 0.25 BTC per 1 BTC of starting capital. The next close, 20:00 UTC, is unlikely to change it."
 2027-01-01T20:06:35+00:00,2027-01-01T20:00:00+00:00,0.03281,0.000096159,0.030865,LONG,0.030865,0.025769,0.25,"Hold LONG ETH/BTC, 0.25 BTC per 1 BTC of starting capital. The next close, 00:00 UTC, is unlikely to change it."
 2027-01-02T00:06:36+00:00,2027-01-02T00:00:00+00:00,0.03272,0.000110906,0.030877,LONG,0.030877,0.024980,0.25,"Hold LONG ETH/BTC, 0.25 BTC per 1 BTC of starting capital. The next close, 04:00 UTC, is unlikely to change it."
+2027-01-02T04:06:38+00:00,2027-01-02T04:00:00+00:00,0.03265,0.000122374,0.030889,LONG,0.030889,0.024445,0.25,"Hold LONG ETH/BTC, 0.25 BTC per 1 BTC of starting capital. The next close, 08:00 UTC, is unlikely to change it."
